@@ -47,7 +47,7 @@ export function ProductGallery({ title, thumbnailUrl, media = [] }: { title: str
 }
 export function SellerIdentity({ seller }: { seller: { id?:string;profilePath?:string;displayName?: string; bio?: string; verifiedSellerBadge?: boolean; verifiedRightsBadge?: boolean } | null }) {
   const { text } = useDealLanguage();
-  const profilePath=seller?.id&&/^[A-Za-z0-9_-]{1,128}$/.test(seller.id)&&seller.profilePath==='#seller-profile-'+seller.id?seller.profilePath:null;
+  const profilePath=seller?.id&&/^[A-Za-z0-9_-]{1,128}$/.test(seller.id)&&(seller.profilePath==='#seller-profile-'+seller.id||typeof seller.profilePath==='string'&&/^\/sellers\/[A-Za-z0-9_-]{1,128}$/.test(seller.profilePath))?seller.profilePath:null;
   return <section className="seller-identity"><div className="seller-avatar" aria-hidden="true">{seller?.displayName?.slice(0, 1) || "S"}</div><div><strong>{profilePath?<a href={profilePath}>{seller?.displayName || text("Người bán", "Seller")}</a>:seller?.displayName || text("Người bán", "Seller")}</strong><div className="deal-badges">{seller?.verifiedSellerBadge && <span className="badge badge-verified-seller"><CheckCircle2 size={14}/>{text("Seller đã xác minh", "Verified seller")}</span>}{seller?.verifiedRightsBadge && <span className="badge badge-verified-rights"><ShieldCheck size={14}/>{text("Quyền phân phối đã duyệt", "Approved distribution rights")}</span>}</div>{seller?.bio && <p className="muted">{seller.bio}</p>}</div></section>;
 }
 export function LicenseSummary({ product, rights }: { product: any; rights?: any }) {

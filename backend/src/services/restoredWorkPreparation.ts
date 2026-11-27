@@ -8,6 +8,7 @@ import {BackupService} from './backupService';
 const root=path.resolve(__dirname,'../../..'),sha=(b:Buffer)=>crypto.createHash('sha256').update(b).digest('hex');
 export class RestoredWorkPreparationError extends Error{constructor(public readonly code:string){super(code);}}
 const inputs=[
+ 'backend/src/domain/demoOperations.ts','shared/marketplace.mjs','shared/demoCovers.json',
  "backend/scripts/prepareRestoredWork.ts",
  "backend/src/services/restoredWorkPreparation.ts",
  "backend/src/services/restoredWorkBarrier.ts",

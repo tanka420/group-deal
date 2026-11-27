@@ -12,6 +12,7 @@ export class RuntimeBackupError extends Error{constructor(public readonly code:s
 type LocalRecovery=Extract<Parameters<typeof readRecoveryRuntimeSnapshotSource>[0],{inputScope:'LOCAL_FIXTURE'}>;
 type Options={inputScope:'EXISTING_RUNTIME'}|{inputScope:'LOCAL_FIXTURE';sourceDirectory?:string;recovery?:LocalRecovery;privateParent:string;reportDirectory:string};
 const paths=[
+ 'backend/src/domain/demoOperations.ts','shared/marketplace.mjs','shared/demoCovers.json',
  "backend/scripts/backupRuntime.ts",
  "backend/src/services/runtimeBackup.ts",
  "backend/src/services/recoveryApplication.ts",

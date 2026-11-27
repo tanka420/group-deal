@@ -7,6 +7,7 @@ import {readLegacyReviewMetadata} from '../db/legacyReviewMetadata';
 const root=path.resolve(__dirname,'../../..'),sha=(b:Buffer)=>crypto.createHash('sha256').update(b).digest('hex');
 export class LegacyReviewError extends Error{constructor(public readonly code:string){super(code);}}
 const paths=[
+ 'backend/src/domain/demoOperations.ts','shared/marketplace.mjs','shared/demoCovers.json',
  "backend/scripts/reviewLegacy.ts",
  "backend/src/services/legacyReviewPreparation.ts",
  "backend/src/services/legacyDataReview.ts",

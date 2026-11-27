@@ -14,6 +14,7 @@ const sourceNames=['groupdeal.sqlite','groupdeal.sqlite-wal','groupdeal.sqlite-s
 const hash=(value:Buffer)=>crypto.createHash('sha256').update(value).digest('hex');
 const root=path.resolve(__dirname,'../../..');
 const toolPaths=[
+ 'backend/src/domain/demoOperations.ts','shared/marketplace.mjs','shared/demoCovers.json',
  "backend/scripts/recoveryDrill.ts",
  "backend/src/services/recoveryDrillService.ts",
  "backend/src/services/webhookSecret.ts",

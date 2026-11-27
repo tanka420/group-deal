@@ -36,6 +36,7 @@ export function partitionLegacyProjection(original:DatabaseSchema){
 
 type Options={migrationOnly:boolean;retainLegacy:boolean;toBlock?:number;inputScope:'EXISTING_DATA';resumeDirectory?:string;onProgress?:(block:number,end:number)=>void}|{migrationOnly:boolean;retainLegacy:boolean;toBlock?:number;inputScope:'LOCAL_FIXTURE';sourceDirectory:string;privateParent:string;reportDirectory:string;provider?:any;verifyDeployment?:(provider:any,block:number)=>Promise<void>;resumeDirectory?:string;onProgress?:(block:number,end:number)=>void};
 const toolPaths=[
+ 'backend/src/domain/demoOperations.ts','shared/marketplace.mjs','shared/demoCovers.json',
  "backend/scripts/prepareShadowDatabase.ts",
  "backend/src/services/shadowPreparation.ts",
  "backend/src/services/indexerService.ts",

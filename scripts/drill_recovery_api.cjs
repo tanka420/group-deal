@@ -1,6 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),http=require('node:http'),{spawn}=require('node:child_process'),{performance}=require('node:perf_hooks');
 const root=path.resolve(__dirname,'..'),sha=value=>crypto.createHash('sha256').update(value).digest('hex'),bytes=p=>fs.readFileSync(path.join(root,p)),json=p=>JSON.parse(bytes(p));
 const toolPaths=[
+ 'backend/src/domain/demoOperations.ts','backend/dist/domain/demoOperations.js','shared/marketplace.mjs','shared/demoCovers.json',
  "scripts/drill_recovery_api.cjs",
  "backend/src/recoveryInspection.ts",
  "backend/src/services/recoveryInspection.ts",
