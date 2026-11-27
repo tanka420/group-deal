@@ -1,3 +1,4 @@
+import {canReviewDemoRights} from '../domain/demoOperations';
 import {operatorAccountRead} from './operatorAccountRead';
 import {operatorAccountAccessRead} from './operatorAccountAccessRead';
 import {accountCommandKey,digest,readAccountAccess,type AccountAccessTarget,type AccountAccessCommand} from '../domain/accountAccess';
@@ -1646,7 +1647,7 @@ export class RowPersistence {
         return rows.map(row=>{const value=JSON.parse(row.record_json);if(value.id!==row.record_key)throw Error('Product record identity invalid');return value as Record<string,any>});
       };
       const one=(collection:string,fields:readonly string[],id:string)=>read(collection,fields,'record_key=?',[id])[0];
-      if(auth.user?.id===userId&&Array.isArray(auth.user.roles)&&auth.user.roles.includes(review?'operator':'seller')){
+      if(auth.user?.id===userId&&Array.isArray(auth.user.roles)&&(auth.user.roles.includes(review?'operator':'seller')||review&&canReviewDemoRights(auth.user))){
         if(review){
           const rows=read('rights',productInventoryFields.rights,"json_extract(record_json,'$.status') IN ('SUBMITTED','APPROVED')",[]);
           for(const r of rows){const v=one('productVersions',productInventoryFields.version,r.productVersionId),l=v?one('licenseVersions',productInventoryFields.license,r.licenseVersionId):undefined;

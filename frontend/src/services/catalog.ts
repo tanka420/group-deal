@@ -55,7 +55,7 @@ export function readCatalog(value:unknown,filters:CatalogFilters,cursor:string|n
   ids.add(card.id);let product:CatalogDeal['product']=null;
   if(c.product!==null){const x=c.product,license=x?.license;if(!validText(x?.vendor,180)||!validText(license?.edition,180)||!integer(license.seatsPerUnit)||license.seatsPerUnit===0||!['PERSONAL','COMMERCIAL'].includes(license.usageScope)||license.durationDays!==null&&(!integer(license.durationDays)||license.durationDays===0))fail();product={vendor:x.vendor,edition:license.edition,seatsPerUnit:license.seatsPerUnit,usageScope:license.usageScope,durationDays:license.durationDays};}
   const path=c.seller.profilePath;
-  if(path!==undefined&&path!==null&&(typeof path!=='string'||!/^#seller-profile-[A-Za-z0-9_-]{1,128}$/.test(path)))fail();
+  if(path!==undefined&&path!==null&&(typeof path!=='string'||!(/^(?:#seller-profile-|\/sellers\/)[A-Za-z0-9_-]{1,128}$/.test(path))))fail();
   const opening=c.tiers?.[0]?.price??null,participants=c.totalBuyerCount??null;if(opening!==null&&(!validText(opening,78)||!/^\d+$/.test(opening)||BigInt(opening)<=0n)||participants!==null&&!integer(participants))fail();
   return {card,openingPriceBaseUnits:opening,participantCount:participants,description:c.description,category:c.category,thumbnailUrl:imageUrl(c.thumbnailUrl),deliverySlaSeconds:c.deliverySlaSeconds,earlyRebateEnabled:c.earlyRebateEnabled,rightsApproved:c.rights.status==='APPROVED',product,seller:{displayName:c.seller.displayName,profilePath:path??null}};
  });

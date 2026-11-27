@@ -28,7 +28,7 @@ async function run(){
     const list=await get("").then(r=>r.json()) as any,detail=await get("/"+campaign.id).then(r=>r.json()) as any;
     assert.equal(list.campaigns.length,1);assert.deepEqual(list.campaigns[0],detail.campaign);
     assert.equal(detail.chainId,config.arcChainId);assert.equal(detail.campaign.totalGrossCommitted,"900719925474099312345678");assert.equal(detail.campaign.product.license.usageScope,product.license.usageScope);
-    assert.equal(detail.campaign.campaignUrl,"https://deals.example.test/#campaign-"+campaign.id);
+    assert.equal(detail.campaign.campaignUrl,"https://deals.example.test/deals/"+require('../../shared/marketplace.mjs').dealSlug(campaign.id,campaign.title));
     assert.ok(!JSON.stringify(detail).includes("fixture-private-template"));assert.equal(detail.campaign.deliveryContentTemplate,undefined);assert.equal(detail.campaign.rights.evidenceRefs,undefined);
     assert.equal(detail.campaign.termsPolicyReviewRequired,false);campaign.termsPolicyReviewRequired=true;
     const heldList=await get("").then(r=>r.json()) as any,heldDetail=await get("/"+campaign.id).then(r=>r.json()) as any;

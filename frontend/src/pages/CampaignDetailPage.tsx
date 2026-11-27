@@ -1,3 +1,4 @@
+import {categoryLabel,dealSlug} from '../../../shared/marketplace.mjs';
 import { readAppRoute } from "../utils/appRoute";
 import React, { useState, useEffect, useRef } from "react";
 import confetti from "canvas-confetti";
@@ -88,6 +89,7 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
         if(!data){setCampaign(null);return;}
         if(!data.campaign||!Array.isArray(data.campaign.tiers)||data.campaign.tiers.length===0)throw new Error("Dữ liệu deal chưa đầy đủ");
         setCampaign(data.campaign);
+        window.history.replaceState(window.history.state,'','/deals/'+dealSlug(data.campaign.id,data.campaign.title)+window.location.search);
         setSeller(data.seller);
         return data.campaign;
       })
@@ -359,8 +361,8 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
 
   return (
     <div className="buyer-deal-detail">
-      <nav className="deal-breadcrumb" aria-label={text("Điều hướng deal", "Deal navigation")}><button className="btn btn-secondary" onClick={onBack}><ArrowLeft size={16}/>{text("Quay lại danh sách", "Back to deals")}</button><span>{campaign.category}</span></nav>
-      <header className="deal-title"><div className="deal-badges"><span className="badge">{campaign.category}</span><span className="badge badge-sla">Arc Testnet</span></div><h1>{campaign.title}</h1><p>{campaign.description}</p></header>
+      <nav className="deal-breadcrumb" aria-label={text("Điều hướng deal", "Deal navigation")}><button className="btn btn-secondary" onClick={onBack}><ArrowLeft size={16}/>{text("Quay lại danh sách", "Back to deals")}</button><span>{categoryLabel(campaign.category,language)}</span></nav>
+      <header className="deal-title"><div className="deal-badges"><span className="badge">{categoryLabel(campaign.category,language)}</span><span className="badge badge-sla">Arc Testnet</span></div><h1>{campaign.title}</h1><p>{campaign.description}</p></header>
       <div className="campaign-detail-grid">
         <div className="deal-main">
           <ProductGallery key={campaign.id} title={campaign.title} thumbnailUrl={campaign.thumbnailUrl} media={campaign.product?.media}/>

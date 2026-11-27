@@ -1,3 +1,4 @@
+import {demoOperationsRouter} from './routes/demoOperationsRoutes';
 import { WebhookService } from "./services/webhookService";
 import express from "express";
 import cors from "cors";
@@ -65,6 +66,7 @@ app.use("/api/seller", sellerRouter);
 app.use('/api/seller/identity',sellerIdentityRouter);
 app.use("/api/operator", operatorRouter);
 app.use("/api/products", productRouter);
+app.use("/api/demo-operations",demoOperationsRouter);
 app.use("/api/delivery", deliveryRouter);
 app.use("/api/transactions", operationRouter);
 app.use("/api/v1", publicRouter);

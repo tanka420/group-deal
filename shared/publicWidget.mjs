@@ -1,3 +1,4 @@
+import {dealSlug} from './marketplace.mjs';
 /** Allowlisted public widget snapshot. It is never a financial or purchase authorization. */
 export function readPublicWidget(v, expectedId, scope) {
   const fail=()=>{throw new Error('PUBLIC_WIDGET_INVALID');};
@@ -8,7 +9,7 @@ export function readPublicWidget(v, expectedId, scope) {
   if(v.nextPriceBaseUnits===null){if(v.nextPriceUSDC!==null||v.nextThreshold!==null)fail();}
   else if(!amount(v.nextPriceBaseUnits)||BigInt(v.nextPriceBaseUnits)===0n||v.nextPriceUSDC!==usdc(v.nextPriceBaseUnits)||!integer(v.nextThreshold)||v.nextThreshold<=v.currentMetric||BigInt(v.nextPriceBaseUnits)>=BigInt(v.currentPriceBaseUnits)||v.purchaseHeld||['FINALIZED','CANCELLED'].includes(v.status))fail();
   let campaignUrl=null,widgetUrl=null;
-  if(v.campaignUrl!==null){try{const u=new URL(v.campaignUrl),local=scope.chainId===31337&&u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname);if(u.protocol!=='https:'&&!local||u.username||u.password||u.pathname!=='/'||u.search||u.hash!=='#campaign-'+encodeURIComponent(expectedId))fail();campaignUrl=u.href;const widget=new URL('/api/v1/campaigns/'+encodeURIComponent(expectedId)+'/widget',u.origin);if(v.widgetUrl!==widget.href)fail();widgetUrl=widget.href;}catch{fail();}}
+  if(v.campaignUrl!==null){try{const u=new URL(v.campaignUrl),local=scope.chainId===31337&&u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname);if(u.protocol!=='https:'&&!local||u.username||u.password||u.search||!((u.pathname==='/'&&u.hash==='#campaign-'+encodeURIComponent(expectedId))||(u.pathname==='/deals/'+dealSlug(expectedId,v.title)&&!u.hash)))fail();campaignUrl=u.href;const widget=new URL('/api/v1/campaigns/'+encodeURIComponent(expectedId)+'/widget',u.origin);if(v.widgetUrl!==widget.href)fail();widgetUrl=widget.href;}catch{fail();}}
   else if(v.widgetUrl!==null)fail();
   return {version:'1.0',id:expectedId,chainId:v.chainId,hubAddress:v.hubAddress,visibility:v.visibility,title:v.title,status:v.status,metric:v.metric,currentMetric:v.currentMetric,endTime:v.endTime,currentPriceBaseUnits:v.currentPriceBaseUnits,currentPriceUSDC:v.currentPriceUSDC,nextPriceBaseUnits:v.nextPriceBaseUnits,nextPriceUSDC:v.nextPriceUSDC,nextThreshold:v.nextThreshold,priceKind:v.priceKind,priceScope:v.priceScope,platformFeeBps:v.platformFeeBps,purchaseHeld:v.purchaseHeld,campaignUrl,widgetUrl,projection:{source:'INDEXER',financialStateChainVerified:false,fetchedAt:v.projection.fetchedAt}};
 }

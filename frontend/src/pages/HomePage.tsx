@@ -1,3 +1,4 @@
+import {categoryLabel,dealSlug} from '../../../shared/marketplace.mjs';
 import {useEffect,useState} from 'react';
 import {ArrowRight,Users,ShieldCheck,Layers,PlayCircle,PackageCheck} from 'lucide-react';
 import {useLanguage} from '../context/LanguageContext';
@@ -46,13 +47,13 @@ export function HomePage({onSelectCampaign}:{onSelectCampaign:(id:string)=>void}
    {Icon:PackageCheck,title:text('Theo dõi trong một nơi','Keep your order in view'),body:text('Theo dõi giao hàng, liên hệ người bán và xem khoản rebate hoặc hoàn tiền được phân bổ.','Track delivery, contact the seller and see any allocated rebate or refund.')}
   ].map(({Icon,title,body})=><li key={title}><Icon size={24} aria-hidden="true"/><div><h3>{title}</h3><p>{body}</p></div></li>)}</ul></section>
   <section className="home-collection" aria-labelledby="home-deals">
-   <nav className="home-category-tabs" aria-label={text('Chọn danh mục deal','Choose a deal category')}><button type="button" aria-pressed={!category} aria-controls="home-deal-results" onClick={()=>selectCategory('')}>{text('Tất cả','All')}</button>{categories.map(c=><button type="button" key={c.value} aria-pressed={category===c.value} aria-controls="home-deal-results" onClick={()=>selectCategory(c.value)}>{c.label}</button>)}</nav>
+   <nav className="home-category-tabs" aria-label={text('Chọn danh mục deal','Choose a deal category')}><button type="button" aria-pressed={!category} aria-controls="home-deal-results" onClick={()=>selectCategory('')}>{text('Tất cả','All')}</button>{categories.map(c=><button type="button" key={c.value} aria-pressed={category===c.value} aria-controls="home-deal-results" onClick={()=>selectCategory(c.value)}>{categoryLabel(c.label,language)}</button>)}</nav>
    <div className="catalog-results-heading"><h2 id="home-deals">{text('Khám phá deal','Discover group deals')}</h2><a className="text-link" href={browseHref}>{text('Xem tất cả','View all')} <ArrowRight size={17} aria-hidden="true"/></a></div>
    <div id="home-deal-results" aria-busy={phase==='loading'||phase==='more'}>
     {phase==='loading'&&<p className="home-load-state" role="status">{text('Đang tải deal…','Loading deals…')}</p>}
     {phase==='error'&&<div className="notice notice-error home-load-state"><p role="alert">{text('Chưa tải được deal. Vui lòng thử lại.','Deals could not be loaded. Please try again.')}</p><button className="btn btn-secondary" onClick={()=>setRevision(v=>v+1)}>{text('Thử lại','Retry')}</button></div>}
     {page&&!page.deals.length&&<div className="catalog-state home-load-state"><h3>{text('Chưa có nhóm mua đang mở','No buying groups open right now')}</h3><p>{text('Thử danh mục khác hoặc khám phá các deal khác.','Try another category or explore other deals.')}</p><a className="btn btn-primary" href={catalogHref({...defaultCatalogFilters,category,purchasable:'0'})}>{text('Khám phá','Explore')}</a></div>}
-    {!!page?.deals.length&&<div className="grid-cards catalog-grid">{page.deals.map(deal=><CatalogCard key={deal.card.id} deal={deal} language={language} failedImage={failed.includes(deal.card.id)} onImageError={()=>imageFailed(deal.card.id)} onSelect={()=>onSelectCampaign(deal.card.id)}/>)}</div>}
+    {!!page?.deals.length&&<div className="grid-cards catalog-grid">{page.deals.map(deal=><CatalogCard key={deal.card.id} deal={deal} language={language} failedImage={failed.includes(deal.card.id)} onImageError={()=>imageFailed(deal.card.id)} onSelect={()=>onSelectCampaign(dealSlug(deal.card.id,deal.card.title))}/>)}</div>}
     {phase==='more-error'&&<p className="notice notice-error" role="alert">{text('Chưa tải được thêm deal. Các deal đã tải vẫn được giữ lại.','More deals could not be loaded. Previously loaded deals are kept.')}</p>}
     {page?.nextCursor&&<button className="btn btn-secondary home-load-more" disabled={phase==='more'} onClick={()=>phase==='more-error'?setRevision(v=>v+1):setCursor(page.nextCursor)}>{phase==='more'?text('Đang tải…','Loading…'):phase==='more-error'?text('Thử tải thêm','Retry loading more'):text('Xem thêm deal','Load more deals')}</button>}
    </div>

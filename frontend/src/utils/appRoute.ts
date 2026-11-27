@@ -1,3 +1,4 @@
+import {campaignRouteId} from '../../../shared/marketplace.mjs';
 /** Fragment routes share the same identifiers as existing generated links. */
 export type OperatorDealView = "OVERVIEW" | "ORDERS" | "TRANSACTIONS" | "SETTLEMENT" | "REFUNDS" | "DISPUTES" | "AUDIT";
 export type OperatorDealSelection = { id: string; view: OperatorDealView };
@@ -34,7 +35,7 @@ export function parseAppHash(hash: string): AppRoute {
   if(seller)return {kind:'seller-section',view:seller[1] as Extract<AppRoute,{kind:'seller-section'}>['view']};
   if(/^#order-[A-Za-z0-9_-]{1,180}$/.test(hash))return {kind:'order',id:hash.slice(7)};
   if (operatorDeal) return { kind: "operator-deal", id: operatorDeal[1], view: (operatorDeal[2] || "overview").toUpperCase() as OperatorDealView };
-  if (/^#campaign-[A-Za-z0-9_-]{1,180}$/.test(hash)) return { kind: "campaign", id: hash.slice("#campaign-".length) };
+  if (/^#campaign-[A-Za-z0-9_-]{1,180}$/.test(hash)) return { kind: "campaign", id: campaignRouteId(hash.slice("#campaign-".length)) };
   if (/^#seller-profile-[A-Za-z0-9_-]{1,128}$/.test(hash)) return { kind: "public-seller", id: hash.slice("#seller-profile-".length) };
   if (hash === "#support" || /^#support-ticket-tkt_[a-f0-9-]{36}$/.test(hash) || /^#support-order-[A-Za-z0-9_-]{1,180}$/.test(hash)) return { kind: "support", path: hash.slice(1) };
   const policy=/^#policy-(how|terms|privacy|delivery|refunds|help|contact)$/.exec(hash);if(policy)return {kind:'policy',section:policy[1]};

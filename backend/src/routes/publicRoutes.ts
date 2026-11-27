@@ -8,11 +8,13 @@ import {validSellerId} from '../services/publicSellerIdentity';
 import {renderPublicWidget,setWidgetHeaders,renderUnavailableWidget} from "../services/publicWidgetHtml";
 import {publicSellerDto,publicSellerCampaigns} from '../services/publicSeller';
 import {publicCatalog} from '../services/publicCatalog';
+import {resolvePublicSellerId,sellerProfilePath} from '../services/publicSellerIdentity';
 
 export const publicRouter=Router();
 publicRouter.use((_req,res,next)=>{res.setHeader("Cache-Control","no-store");next();});
 publicRouter.use(publicRateLimit());
 const metadata=()=>({version:"1.0",network:config.arcChainId===5042002?"Arc Testnet (5042002)":"Local development ("+config.arcChainId+")",chainId:config.arcChainId,amountEncoding:"USDC base-unit integer strings (6 decimals)"});
+publicRouter.get('/seller-alias/:id',(req,res,next)=>{try{if(Object.keys(req.query).length)throw Error('VALIDATION');const id=resolvePublicSellerId(req.params.id);publicSellerDto(id);res.json({...metadata(),id,path:sellerProfilePath(id)});}catch(error){next(error);}});
 publicRouter.get('/catalog',(req,res,next)=>{try{res.json({...metadata(),...publicCatalog(req.query)});}catch(error){next(error);}});
 publicRouter.get('/sellers/:id',(req,res,next)=>{try{if(Object.keys(req.query).length)throw new Error('VALIDATION');res.json({...metadata(),seller:publicSellerDto(req.params.id)});}catch(error){next(error);}});
 publicRouter.get('/sellers/:id/campaigns',(req,res,next)=>{try{if(!validSellerId(req.params.id))throw Error('NOT_FOUND');const state=store.readPublicProjectionState({sellerId:req.params.id},config.arcChainId,config.hubAddress),records=publicSellerCampaigns(req.params.id,state),page=pagePublicCampaigns(records,req.query,req.params.id,state);res.json({...metadata(),campaigns:page.selected.map(c=>({...publicCampaignDto(c,state),card:publicWidgetDto(c,state)})),pagination:page.pagination});}catch(error){next(error);}});

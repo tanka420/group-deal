@@ -1,4 +1,5 @@
 import {assertNewBusinessAction,AccountAccessError} from '../domain/accountAccess';
+import {canReviewDemoRights} from '../domain/demoOperations';
 import { z } from "zod";
 import crypto from "node:crypto";
 import {ethers} from 'ethers';
@@ -24,7 +25,7 @@ export const productInputSchema = z.object({
     regions:z.array(text(100)).min(1).max(100),transferable:z.boolean(),supportDays:z.number().int().min(0).max(36500),usageTerms:text(8000)}).strict(),
 }).strict();
 const recordId=z.string().min(1).max(180).refine(id=>!['__proto__','prototype','constructor'].includes(id));
-type ReviewAuthorization={proof:SessionProof;stepUp:{walletAddress:string;signature:string;challengeMessage:string}};
+type ReviewAuthorization={proof:SessionProof;stepUp:{walletAddress:string;signature:string;challengeMessage:string}}|{proof:SessionProof;demoOperations:true};
 const commandIdSchema=recordId.refine(v=>/^[-A-Za-z0-9:_]{8,180}$/.test(v));
 type VersionResult={product:ReturnType<typeof productInventory>;version:ReturnType<typeof productVersionInventory>;license:ReturnType<typeof licenseVersionInventory>};
 type CommandResult={receipt:ReturnType<typeof productCommandReceipt>};
@@ -86,17 +87,21 @@ export class ProductService {
   }
   public static reviewRights(operatorId:string,rightsId:string,input:unknown,authorization?:ReviewAuthorization) {
     recordId.parse(operatorId);recordId.parse(rightsId);const metadata=z.object({decision:z.enum(['APPROVED','REQUESTED_INFO','REJECTED','REVOKED']),reason:text(4000),validUntil:z.number().int().positive().max(8640000000000).optional()}).strict().parse(input);
-    let challengeKey:string|undefined;try{if(authorization)challengeKey=operatorId+':OPERATOR_ACTION:'+ethers.getAddress(authorization.stepUp.walletAddress).toLowerCase();}catch{throw Error('FORBIDDEN: operator step-up input is invalid');}
+    const stepUp=authorization&&'stepUp' in authorization?authorization.stepUp:undefined;
+    let challengeKey:string|undefined;try{if(stepUp)challengeKey=operatorId+':OPERATOR_ACTION:'+ethers.getAddress(stepUp.walletAddress).toLowerCase();}catch{throw Error('FORBIDDEN: operator step-up input is invalid');}
     return store.mutateProduct({actorId:operatorId,sessionKey:authorization?.proof.key,rightsId,challengeKey},state=>{
-      const account=this.actor(state,operatorId,'operator',authorization?.proof);if(!state.rights)throw Error('NOT_FOUND: rights submission');let rights:RightsRecord;try{rights=rightsInventory(state.rights);}catch{throw Error('CONFLICT: rights metadata is invalid');}
+      const demo=authorization&&'demoOperations' in authorization;
+      const account=demo?SessionService.assertCommitted(authorization.proof,state.auth):this.actor(state,operatorId,'operator',authorization?.proof);
+      if(demo&&(authorization.proof.record.realm==='ADMIN'||!canReviewDemoRights(account)))throw new SessionError('DEMO_OPERATIONS_FORBIDDEN',403);
+      if(!state.rights)throw Error('NOT_FOUND: rights submission');let rights:RightsRecord;try{rights=rightsInventory(state.rights);}catch{throw Error('CONFLICT: rights metadata is invalid');}
       if (rights.sellerId === operatorId) throw new Error("FORBIDDEN: a seller cannot review their own rights");
-      if(authorization)AuthService.assertCommittedStepUpSignature(account,state.challenge,authorization.stepUp.walletAddress,authorization.stepUp.signature,authorization.stepUp.challengeMessage);
+      if(stepUp)AuthService.assertCommittedStepUpSignature(account,state.challenge,stepUp.walletAddress,stepUp.signature,stepUp.challengeMessage);
       if (metadata.decision === "APPROVED" && (!metadata.validUntil || metadata.validUntil <= Math.floor(Date.now()/1000))) throw new Error("VALIDATION: approval must have a future expiry");
       if (metadata.decision === "REVOKED" ? rights.status !== "APPROVED" : rights.status !== "SUBMITTED") throw new Error("CONFLICT: invalid rights review transition");
       const graph=this.graph(state);if(graph.version.sellerId!==rights.sellerId||graph.version.id!==rights.productVersionId||graph.license.id!==rights.licenseVersionId||metadata.decision==='APPROVED'&&graph.product.status==='ARCHIVED')throw Error('CONFLICT: rights product/license binding is invalid');
       if(rights.status==='SUBMITTED'?rights.decisions.length!==0:rights.decisions.length!==1||rights.decisions[0].decision!=='APPROVED'||rights.decisions[0].actorId===rights.sellerId)throw Error('CONFLICT: rights decision provenance is invalid');
       const decision={actorId:operatorId,decision:metadata.decision,reason:metadata.reason,timestamp:Date.now()},validUntil=metadata.decision==='APPROVED'?metadata.validUntil:rights.validUntil,next={...rights,status:metadata.decision,validUntil,decisions:[...rights.decisions,decision]};
-      return{result:rightsInventory(next),writes:[{kind:'RIGHTS_REVIEW',key:rightsId,decision,...(metadata.decision==='APPROVED'?{validUntil:metadata.validUntil}:{})}],consumeChallenge:!!authorization,audit:[...(authorization?[{role:'operator' as const,action:'OPERATOR_STEP_UP_VERIFIED',details:{wallet:authorization.stepUp.walletAddress,action:'OPERATOR_ACTION'}}]:[]),{role:'operator',action:'RIGHTS_REVIEWED',details:{rightsId,productVersionId:rights.productVersionId,decision:metadata.decision,validUntil}}]};
+      return{result:rightsInventory(next),writes:[{kind:'RIGHTS_REVIEW',key:rightsId,decision,...(metadata.decision==='APPROVED'?{validUntil:metadata.validUntil}:{})}],consumeChallenge:!!stepUp,audit:[...(stepUp?[{role:'operator' as const,action:'OPERATOR_STEP_UP_VERIFIED',details:{wallet:stepUp.walletAddress,action:'OPERATOR_ACTION'}}]:[]),{role:'operator',action:'RIGHTS_REVIEWED',details:{rightsId,productVersionId:rights.productVersionId,decision:metadata.decision,validUntil,authorization:demo?'TESTNET_EMAIL_OPERATIONS':'OPERATOR_WALLET'}}]};
     });
   }
   public static snapshot(sellerId:string,productVersionId:string,minimumValidUntil:number,policy?:ReturnType<typeof store.readProductPolicyState>): ProductSnapshot {

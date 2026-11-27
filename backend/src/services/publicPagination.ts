@@ -1,3 +1,4 @@
+import {categoryId} from '../../../shared/marketplace.mjs';
 import crypto from "node:crypto";
 import {z} from "zod";
 import {config} from "../config";
@@ -16,7 +17,7 @@ export function pagePublicCampaigns(records:CampaignRecord[],query:unknown,selle
   const options=parsed.data,limit=Number(options.limit??20),sort=options.sort??"newest";
   const min=options.minPrice===undefined?null:catalogPriceUnits(options.minPrice),max=options.maxPrice===undefined?null:catalogPriceUnits(options.maxPrice);
   if(min!==null&&max!==null&&min>max)throw new Error('VALIDATION');
-  const q=normalizeCatalogText(options.q??''),category=normalizeCatalogText(options.category??'');
+  const q=normalizeCatalogText(options.q??''),category=normalizeCatalogText(categoryId(options.category??''));
   const baseScope=[config.arcChainId,config.hubAddress.toLowerCase(),sort,options.status??null,options.metric??null];
   // Preserve issued scopes when these new, optional filters are absent.
   if(q||category)baseScope.push('CATALOG_FILTERS',q||null,category||null);
@@ -40,11 +41,11 @@ export function pagePublicCampaigns(records:CampaignRecord[],query:unknown,selle
   const categories=new Map<string,{value:string;label:string;campaignCount:number}>();
   for(const c of publicRecords){
     if(typeof c.category!=='string'||c.category.length>80)throw new Error('PROJECTION_UNAVAILABLE');
-    const key=normalizeCatalogText(c.category),previous=categories.get(key),label=previous?.label??c.category.trim();
-    if(key)categories.set(key,{value:label,label,campaignCount:(previous?.campaignCount??0)+1});
+    const key=normalizeCatalogText(categoryId(c.category)),previous=categories.get(key),label=previous?.label??c.category.trim();
+    if(key)categories.set(key,{value:categoryId(c.category),label:categoryId(c.category),campaignCount:(previous?.campaignCount??0)+1});
   }
   const eligible=publicRecords.filter(c=>{
-    if(options.status&&c.status!==options.status||options.metric&&c.metric!==options.metric||category&&normalizeCatalogText(c.category)!==category)return false;
+    if(options.status&&c.status!==options.status||options.metric&&c.metric!==options.metric||category&&normalizeCatalogText(categoryId(c.category))!==category)return false;
     if(options.purchasable==='1'&&card(c).purchaseHeld)return false;
     if(min!==null&&BigInt(card(c).currentPriceBaseUnits)<min||max!==null&&BigInt(card(c).currentPriceBaseUnits)>max)return false;
     if(!q)return true;

@@ -1,3 +1,4 @@
+import {dealSlug} from '../../../shared/marketplace.mjs';
 import {config} from "../config";
 import {store,CampaignRecord} from "../db/store";
 import {campaignDto} from "./campaignDto";
@@ -19,18 +20,18 @@ export function accessiblePublicCampaign(id:string,state?:PublicProjectionState)
   const campaign=state.campaigns[id];if(!accessiblePublicCampaignRecord(campaign,state.products))return undefined;
   return campaign;
 }
-export function canonicalCampaignUrl(id:string):string|null {
+export function canonicalCampaignUrl(id:string,title?:string):string|null {
   if(!config.publicAppUrl)return null;
   try {
     const url=new URL(config.publicAppUrl);
     if(url.username||url.password||url.search||url.hash||url.pathname!=="/"||url.protocol!=="https:"&&!(config.arcChainId===31337&&url.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(url.hostname)))throw new Error();
-    return url.origin+"/#campaign-"+encodeURIComponent(id);
+    return title?url.origin+"/deals/"+dealSlug(id,title):url.origin+"/#campaign-"+encodeURIComponent(id);
   }catch{throw new Error("PUBLIC_APP_URL must be a configured HTTPS origin, or an explicit local development origin");}
 }
 /** Both public endpoints use the same allowlist and USDC base-unit string representation. */
 export function publicCampaignDto(c:CampaignRecord,state:PublicProjectionState=store.readPublicProjectionState({campaignId:c.id},config.arcChainId,config.hubAddress)){
   c=accessiblePublicCampaign(c.id,state)!;if(!c)throw Error('NOT_FOUND');const dto=campaignDto(c,state),seller=state.users[c.sellerId]?.sellerProfile;
-  return {...dto,chainId:publicLeaf(c.chainId,'integer'),hubAddress:publicLeaf(c.hubAddress,'text'),campaignUrl:canonicalCampaignUrl(c.id),seller:{...publicSellerLink(c,state),displayName:publicLeaf(seller?.displayName,'text')||"Seller",payoutWallet:publicLeaf(c.sellerPayoutWallet,'text'),verifiedSellerBadge:publicLeaf(seller?.verifiedSellerBadge??false,'boolean'),verifiedRightsBadge:dto.rights.status==="APPROVED"}};
+  return {...dto,chainId:publicLeaf(c.chainId,'integer'),hubAddress:publicLeaf(c.hubAddress,'text'),campaignUrl:canonicalCampaignUrl(c.id,c.title),seller:{...publicSellerLink(c,state),displayName:publicLeaf(seller?.displayName,'text')||"Seller",payoutWallet:publicLeaf(c.sellerPayoutWallet,'text'),verifiedSellerBadge:publicLeaf(seller?.verifiedSellerBadge??false,'boolean'),verifiedRightsBadge:dto.rights.status==="APPROVED"}};
 }
 export function formatUSDC(value:string):string {
   if(!/^(0|[1-9]\d*)$/.test(value))throw new Error("Invalid USDC base-unit amount");
