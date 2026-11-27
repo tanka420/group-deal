@@ -14,7 +14,7 @@ export const categories = [
  ['software','Phần mềm','Software'],
  ['productivity','Năng suất làm việc','Productivity'],
 ];
-const normalized = value => String(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase().trim();
+const normalized = value => String(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase().trim();
 export function categoryId(value) {
  return categories.find(row => row.some(label => normalized(label) === normalized(value)))?.[0] ?? value;
 }

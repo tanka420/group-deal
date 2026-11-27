@@ -7,8 +7,13 @@ import {ProductService} from '../src/services/productService';
 import {demoOperationsRouter} from '../src/routes/demoOperationsRoutes';
 import {operatorRouter} from '../src/routes/operatorRoutes';
 import {canReviewDemoRights} from '../src/domain/demoOperations';
+import {categoryId,dealSlug,campaignRouteId} from '../../shared/marketplace.mjs';
 
 async function run(){
+ assert.equal(categoryId('đÀO TẠO'),'education');
+ assert.equal(dealSlug('draft_fixture','[Demo] Đào tạo AI'),'dao-tao-ai--draft_fixture');
+ assert.equal(campaignRouteId('dao-tao-ai--draft_fixture'),'draft_fixture');
+ assert.equal(campaignRouteId('draft_fixture'),'draft_fixture');
  assert.ok(store.isIsolated);
  Object.assign(config,{arcChainId:5042002,publicAppUrl:'https://testnet.groupdeal.tech'});
  process.env.TESTNET_DEMO_REVIEWER_EMAILS='reviewer@example.test';
