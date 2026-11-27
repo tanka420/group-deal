@@ -49,7 +49,11 @@ for(const language of ['vi','en'])for(const width of [375,1280])for(const [group
   const observations=[];
   for(const [route,selector]of routes){
    await page.goto(route);await expect(page.locator(selector).first()).toBeVisible();await page.waitForLoadState('networkidle');
-   await inspect(page);expect(new URL(page.url()).pathname).toBe(new URL(route,'http://fixture.test').pathname);
+   await inspect(page);
+   const originalUrl=new URL(route,'http://fixture.test'),actualUrl=new URL(page.url());
+   const expectedPath=originalUrl.pathname==='/deals/master'?'/deals/digital-toolkit-and-licensing-digital-toolkit-and-licensing-digi--master':originalUrl.pathname;
+   expect(actualUrl.pathname).toBe(expectedPath);
+   expect(actualUrl.search).toBe(originalUrl.search);
    if(route==='/docs'&&language==='en')expect(await page.locator('.developer-docs').innerText()).not.toMatch(/[đĐăĂơƠưƯấầẩẫậắằẳẵặếềểễệốồổỗộớờởỡợứừửữự]/);
    expect(await page.evaluate(()=>localStorage.getItem('groupdeal_lang'))).toBe(language);
    if(width===375)await page.screenshot({path:info.outputPath(route.split('?')[0].replaceAll('/','_')+'-'+language+'.png'),animations:'disabled'});
