@@ -15,6 +15,7 @@ const steps=[
  ['workspace','node',['scripts/run_workspace_checks.cjs']],
  ['backend-build','npm',['--prefix','backend','run','build']],
  ['backend','npm',['--prefix','backend','test']],
+ ['demo-operations','node',['scripts/run_demo_operations_checks.cjs']],
  ['provider-delivery','npm',['--prefix','backend','run','test:provider-delivery']],
  ['public-api','npm',['--prefix','backend','run','test:public-api']],
  ['operational-health','node',['scripts/run_operational_health_checks.cjs']],
