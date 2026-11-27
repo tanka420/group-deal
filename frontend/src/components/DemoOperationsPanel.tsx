@@ -8,7 +8,7 @@ export function DemoOperationsPanel(){
  const [rows,setRows]=useState<Submission[]|null>(null),[error,setError]=useState(false),[revision,setRevision]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();setRows(null);setError(false);
-  if(token)void fetch('/api/demo-operations/rights',{headers:{Authorization:'Bearer '+token},signal:controller.signal,cache:'no-store'}).then(async response=>{
+  if(token&&user?.loginMethod==='CIRCLE_EMAIL'&&user.email)void fetch('/api/demo-operations/rights',{headers:{Authorization:'Bearer '+token},signal:controller.signal,cache:'no-store'}).then(async response=>{
    if(response.status===403)return;
    if(!response.ok)throw Error();const data=await response.json();
    if(data.scope!=='TESTNET_EMAIL_OPERATIONS'||!Array.isArray(data.rights))throw Error();setRows(data.rights);

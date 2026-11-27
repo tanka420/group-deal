@@ -23,7 +23,8 @@ export async function fixture(page:Page,language:'vi'|'en'='en'){
 }
 export async function fillCreate(page:Page,title='Requested studio product'){
  if(!await page.locator('#product-title').isVisible())await studio(page).getByRole('button',{name:/^(Create product|Tạo sản phẩm)$/,exact:true}).click();
- for(const [id,value] of Object.entries({title,vendor:'Studio fixture',category:'Documents',thumbnailUrl:'https://asset.example.test/new.png',edition:'New edition',seats:'2',regions:'Worldwide',supportDays:'30',description:'Seller content stays in its original language',supportPolicy:'Retained seller support policy',usageTerms:'Retained seller license terms'}))await page.locator('#product-'+id).fill(value);
+ await page.locator('#product-category').selectOption('productivity');
+ for(const [id,value] of Object.entries({title,vendor:'Studio fixture',thumbnailUrl:'https://asset.example.test/new.png',edition:'New edition',seats:'2',regions:'Worldwide',supportDays:'30',description:'Seller content stays in its original language',supportPolicy:'Retained seller support policy',usageTerms:'Retained seller license terms'}))await page.locator('#product-'+id).fill(value);
 }
 export async function switchToken(page:Page){const fresh=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/auth/me'&&r.request().headers().authorization==='Bearer studio-current-session');await page.evaluate(()=>{const oldValue=localStorage.getItem('groupdeal_token');localStorage.setItem('groupdeal_token','studio-current-session');dispatchEvent(new StorageEvent('storage',{key:'groupdeal_token',oldValue,newValue:'studio-current-session',storageArea:localStorage}))});await (await fresh).finished();}
 export async function settle(page:Page){await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))}

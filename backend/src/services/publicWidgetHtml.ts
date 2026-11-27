@@ -5,7 +5,9 @@ import type {Response} from 'express';
 import {readPublicWidget,publicWidgetText,PublicWidget} from '../../../shared/publicWidget.mjs';
 // Use the immutable JavaScript source, not Function.toString(): a TypeScript runner
 // can inject private naming helpers into serialized functions.
-const browserSource=fs.readFileSync(path.resolve(__dirname,'../../../shared/publicWidget.mjs'),'utf8');
+const marketplaceSource=fs.readFileSync(path.resolve(__dirname,'../../../shared/marketplace.mjs'),'utf8');
+const widgetSource=fs.readFileSync(path.resolve(__dirname,'../../../shared/publicWidget.mjs'),'utf8');
+const browserSource=marketplaceSource+'\n'+widgetSource.replace("import {dealSlug} from './marketplace.mjs';",'');
 if(/<\/script/i.test(browserSource))throw new Error('PUBLIC_WIDGET_RUNTIME_INVALID');
 const escape=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const json=(value:unknown)=>JSON.stringify(value).replace(/</g,'\\u003c').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
