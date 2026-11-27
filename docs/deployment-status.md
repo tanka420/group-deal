@@ -1,6 +1,6 @@
 # Deployment status and domain roles
 
-Last checked: **5 November 2026**. This is a public summary, not an instruction to deploy or open a website.
+Last checked: **28 November 2026 (Asia/Saigon)**. This is a public summary, not an instruction to deploy or open a website.
 
 | Domain | Intended role | Observed website |
 | --- | --- | --- |
@@ -21,11 +21,13 @@ The intended next step is to separate asset roots, API routing, origins and rele
 
 | Component | Source | Scope |
 | --- | --- | --- |
-| Frontend | `a70f6a94576e52b9e8b29404b9e2fb4ee3ff0274` | Contact page and footer credit, direct Circle email login, and cancellation of pending admin login when leaving administration |
-| Backend | `8c32212fdb051cdb01f98226932f3a61afa3e9bf` | Existing backend retained during the frontend update |
+| Frontend | `9de63abe23d48b71b5bd9abd42462fc6638d1cc5` | Twelve original demo covers, bilingual categories, readable deal and seller routes with legacy route support, and a scoped demo rights-review panel |
+| Backend | `9de63abe23d48b71b5bd9abd42462fc6638d1cc5` | Public cover and route projections, category aliases, seller username resolution, and verified Circle email authorization for Testnet rights review |
 
-The frontend source passed [full CI, run 41980221849](https://github.com/tanka420/group-deal/actions/runs/41980221849): 78 executed steps, all PASS with zero exit codes and complete scope. A separately prepared configured artifact was installed and all 192 file hashes checked. The fixture CI build and configured public build are not claimed to have identical bytes.
+This exact source passed [full CI, run 46070138763](https://github.com/tanka420/group-deal/actions/runs/46070138763): 79 executed steps, all PASS with zero exit codes and complete scope. A configured artifact was built from the same clean source and installed on `vps-oracle` after CI completed. All 608 packaged file hashes were verified. The fixture CI build and configured public build are not claimed to have identical bytes.
 
-Public checks verified the contact route, support footer link, email address, credit and login dialog in English and Vietnamese at mobile and desktop widths, plus the apex notice and backend health. Live Circle initialization reached ready without requesting an OTP. Local artifact browser checks used defined fixture scopes; live OTP and authenticated journeys were not performed. Independent security acceptance remains separate work. Private receipts, artifact inventories and backup paths are intentionally not published.
+An earlier deployment attempt made before full CI acceptance was rolled back. The successful release used the runtime source-upgrade preparation flow, preserving application data and existing held work. It did not assign Arc signing authority. Existing sessions require fresh sign-in after the upgrade.
+
+Public HTTP checks verified all twelve cover hashes, canonical deal pages and legacy ID pages, seller username resolution, category filtering through both a legacy Vietnamese label and its stable code, unauthenticated rights-review rejection, Testnet chain and Hub configuration, and the apex HTTP 503 notice. Process health is a liveness observation, not financial accounting acceptance. Live browser and authenticated reviewer checks remain pending because the workstation was locked and earlier sessions had expired. Local reviewer UI checks covered Vietnamese and English; these fixtures do not establish a live identity login. Private receipts, artifact inventories and backup paths are intentionally not published.
 
 Documentation may be newer than either running component. Use component release records rather than treating the repository's latest commit as the deployed backend version.
