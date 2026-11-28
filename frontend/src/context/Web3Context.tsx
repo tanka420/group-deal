@@ -235,7 +235,12 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const getExternalSigner = () => ensureArcExternalSigner();
   const preflightPreparedOperation:Web3ContextType['preflightPreparedOperation']=async(operation)=>{
-    // Keep Circle's existing challenge/credential policy; this preflight is for external wallets.
+    // Circle credentials live in memory and can be absent after a full page reload.
+    // Check before readiness reserves the intent for signing.
+    if(walletMode==='CIRCLE_EMBEDDED'){
+      if(!token||!circleCredentials||!user?.circleWallet)throw new CircleRecoveryError('SESSION');
+      return;
+    }
     if(walletMode!=='EXTERNAL_REOWN')return;
     const scope=captureWalletScope();scope.assertCurrent();
     if(!user||operation.phase!=='PREPARED'||operation.txHash||localBroadcast(user.id,operation.id)||operation.chainId!==ARC_CHAIN_ID||operation.hubAddress.toLowerCase()!==hubAddress.toLowerCase()||operation.principal.toLowerCase()!==account?.toLowerCase())throw externalStopped();
@@ -567,7 +572,10 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
     assertPending(operation);
     const response=await operationRequest<{operation:TransactionOperation}>(token,`/api/transactions/${encodeURIComponent(operation.id)}`);
     scope.assertCurrent();const current=requireMatchingOperation(response,operation);assertPending(current);
-    const status=await recoverCircleOperation(current);assertPending(current);
+    const status=await readOwnedCircleOperation(current,true);assertPending(current);
+    // Only the backend's explicit missing-receipt response allows initial creation.
+    // REQUESTED/unknown provider results remain closed; the stable operation ID is retained.
+    if(!status)return broadcastPreparedOperation(current,onBroadcast);
     const hash=status.transaction?.txHash;
     if(hash){await onBroadcast(hash);scope.assertCurrent();return{txHash:hash};}
     if(status.challenge.status!=='PENDING'||status.challenge.correlationIds?.length||status.transaction)throw new UiError(circleRecoveryMessage(status));
