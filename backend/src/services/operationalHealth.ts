@@ -17,7 +17,10 @@ export function operationalHealth(storage:OperationalStorageSnapshot|null,indexe
  if(reconciliationObservation.unresolvedDiscrepancy)add('RECONCILIATION_DISCREPANCY','CRITICAL');
  if(!reconciliation)add('RECONCILIATION_UNOBSERVED','HIGH');
  else {
-  reconciliationFresh=!!storage&&indexer.running&&indexer.consecutiveFailures===0&&headAge!==null&&headAge>=0&&headAge<=30000&&now>=reconciliation.observedAt&&now-reconciliation.observedAt<=60000&&reconciliation.projectionBlock===reconciliation.blockNumber&&reconciliation.blockNumber===storage.sync.lastIndexedBlock&&reconciliation.blockHash.toLowerCase()===storage.sync.lastIndexedBlockHash?.toLowerCase()&&reconciliation.headBlockNumber===indexer.headBlock&&reconciliation.blockNumber===indexer.headBlock;
+  const staleTolerance=config.reconciliationStaleToleranceBlocks;
+  const headDelta=indexer.headBlock!==null?indexer.headBlock-reconciliation.blockNumber:null;
+  const headWithinTolerance=indexer.headBlock!==null&&headDelta!==null&&headDelta>=0&&headDelta<=staleTolerance&&reconciliation.headBlockNumber<=indexer.headBlock&&indexer.headBlock-reconciliation.headBlockNumber<=staleTolerance;
+  reconciliationFresh=!!storage&&indexer.running&&indexer.consecutiveFailures===0&&headAge!==null&&headAge>=0&&headAge<=30000&&now>=reconciliation.observedAt&&now-reconciliation.observedAt<=60000&&reconciliation.projectionBlock===reconciliation.blockNumber&&reconciliation.blockNumber===storage.sync.lastIndexedBlock&&reconciliation.blockHash.toLowerCase()===storage.sync.lastIndexedBlockHash?.toLowerCase()&&headWithinTolerance;
   if(reconciliation.status==='DISCREPANCY_DETECTED')add('RECONCILIATION_DISCREPANCY','CRITICAL');
   else if(!reconciliationFresh||reconciliation.status==='STALE')add('RECONCILIATION_STALE','HIGH');
   else if(reconciliation.status!=='HEALTHY'||!reconciliation.completeProof)add('RECONCILIATION_UNVERIFIED','HIGH');

@@ -15,6 +15,7 @@ import {ResourceAccessError} from '../services/buyerResourceView';
 import {SessionError} from '../services/sessionService';
 import {sellerResourceInventory,SellerResourceInventoryError} from '../services/sellerResourceInventory';
 import {ResourceMutationService,resourceMutationFailure} from '../services/resourceMutationService';
+import {publicRateLimit} from '../middleware/publicRateLimit';
 
 export const resourceJsonErrorHandler:ErrorRequestHandler=(error,req,res,next)=>{if(/^\/api\/(?:delivery\/(?:versions\/[^/]+\/resources|resources\/[^/]+\/(?:keys|probe)|resource-commands\/[^/]+\/cancel)|campaigns\/(?:(?:[^/]+\/)?test-delivery|[^/]+\/provider-probe))$/.test(req.originalUrl.split('?')[0])&&(error?.type==='entity.parse.failed'||error?.type==='entity.too.large')){res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.status(error.type==='entity.too.large'?413:400).json({error:'RESOURCE_INPUT_INVALID'});return;}next(error);};
 
@@ -28,7 +29,7 @@ function failure(res:any,error:unknown) {const message=error instanceof Error?er
 const resourceQuery=(req:AuthenticatedRequest)=>{if(Object.keys(req.query).length)throw Error('VALIDATION: resource query is invalid');};
 deliveryRouter.get('/resource-commands/:id',requireRole('seller'),(req:AuthenticatedRequest,res)=>{try{resourceQuery(req);res.json(ResourceMutationService.receipt(req.user!.userId,req.params.id,req.sessionProof!));}catch(error){resourceMutationFailure(res,error);}});
 deliveryRouter.post('/resource-commands/:id/cancel',requireRole('seller'),(req:AuthenticatedRequest,res)=>{try{resourceQuery(req);z.object({}).strict().parse(req.body);res.json(ResourceMutationService.cancel(req.user!.userId,req.params.id,req.sessionProof!));}catch(error){resourceMutationFailure(res,error);}});
-deliveryRouter.post("/versions/:id/resources",requireRole("seller"),express.raw({type:"application/octet-stream",limit:"16mb"}),(req:AuthenticatedRequest,res)=>{
+deliveryRouter.post("/versions/:id/resources",requireRole("seller"),publicRateLimit(30, 600_000),express.raw({type:"application/octet-stream",limit:"16mb"}),(req:AuthenticatedRequest,res)=>{
   try {resourceQuery(req);if(!Buffer.isBuffer(req.body))throw new Error("VALIDATION: binary resource body is required");res.status(201).json(ResourceMutationService.upload(req.user!.userId,req.params.id,decodeURIComponent(String(req.headers['x-file-name']||'')),String(req.headers['x-resource-mime']||''),req.body,{proof:req.sessionProof!,commandId:req.get('Idempotency-Key')}));}catch(error){resourceMutationFailure(res,error);}
 });
 deliveryRouter.post("/resources/:id/keys",requireRole("seller"),(req:AuthenticatedRequest,res)=>{

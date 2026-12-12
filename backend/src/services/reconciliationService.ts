@@ -110,47 +110,68 @@ export class ReconciliationService {
         const [nextOrder, nextCampaign] = await Promise.all([hub.nextOrderId(at), hub.nextCampaignId(at)]);
         if (nextOrder > BigInt(Number.MAX_SAFE_INTEGER) || nextCampaign > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("unsafe ID range");
         chainOrdersCount = Number(nextOrder) - 1; chainCampaignsCount = Number(nextCampaign) - 1;
-        const before = discrepancies.length, mappedIds = mappedCampaigns.map(c => c.onchainCampaignId!);
-        if (new Set(mappedIds).size !== mappedIds.length) discrepancies.push("Duplicate local campaign binding");
-        for (let id = 1; id <= chainCampaignsCount; id++) if (!mappedIds.includes(id)) discrepancies.push(`Campaign ${id}: missing local projection`);
+        const before = discrepancies.length, mappedIds = mappedCampaigns.map(c => c.onchainCampaignId!), mappedIdSet = new Set(mappedIds);
+        if (mappedIdSet.size !== mappedIds.length) discrepancies.push("Duplicate local campaign binding");
+        for (let id = 1; id <= chainCampaignsCount; id++) if (!mappedIdSet.has(id)) discrepancies.push(`Campaign ${id}: missing local projection`);
         for (const c of mappedCampaigns) if (c.onchainCampaignId! < 1 || c.onchainCampaignId! > chainCampaignsCount) discrepancies.push(`Campaign ${c.id}: binding outside Hub coverage`);
-        const mappedOrderIds=Object.values(orders).map(o=>o.onchainOrderId);
-        if(new Set(mappedOrderIds).size!==mappedOrderIds.length)discrepancies.push("Duplicate local order binding");
-        for (let id = 1; id <= chainOrdersCount; id++) if (!mappedOrderIds.includes(id)) discrepancies.push(`Order ${id}: missing local projection`);
-        for (const o of Object.values(orders)) if (o.onchainOrderId < 1 || o.onchainOrderId > chainOrdersCount) discrepancies.push(`Order ${o.id}: binding outside Hub coverage`);
+        const allOrders = Object.values(orders);
+        const mappedOrderIds = allOrders.map(o => o.onchainOrderId), mappedOrderIdSet = new Set(mappedOrderIds);
+        if(mappedOrderIdSet.size!==mappedOrderIds.length)discrepancies.push("Duplicate local order binding");
+        for (let id = 1; id <= chainOrdersCount; id++) if (!mappedOrderIdSet.has(id)) discrepancies.push(`Order ${id}: missing local projection`);
+        for (const o of allOrders) if (o.onchainOrderId < 1 || o.onchainOrderId > chainOrdersCount) discrepancies.push(`Order ${o.id}: binding outside Hub coverage`);
         coverageVerified = before === discrepancies.length;
         const comparisonsBefore = discrepancies.length;
-        for (const c of mappedCampaigns) {
-          if (c.onchainCampaignId! > chainCampaignsCount) continue;
-          const [terms, state, tiers, ids] = await Promise.all([
-            hub.campaignTerms(c.onchainCampaignId, at), hub.campaignStates(c.onchainCampaignId, at), hub.getCampaignTiers(c.onchainCampaignId, at), hub.getCampaignOrderIds(c.onchainCampaignId, at),
-          ]);
-          const label = `Campaign ${c.id}`;
-          for (const field of ["sellerPayoutWallet", "maxPerAccount", "inventoryLimit", "durationSeconds", "deliverySlaSeconds", "earlyRebateEnabled", "earlySlotsCount", "earlyRebateAmount", "earlyRebateBps", "platformFeeBps", "termsHash"] as const) mismatch(label, field, c[field], terms[field]);
-          mismatch(label, "metric", c.metric, Number(terms.metric) === 0 ? "BUYER_COUNT" : "UNITS_COUNT");
-          for (const field of ["startTime", "endTime", "totalUnitsCommitted", "totalBuyerCount", "currentUnlockedTier", "totalGrossCommitted"] as const) mismatch(label, field, c[field], state[field]);
-          mismatch(label, "finalizedAt", c.finalizedAt || 0, state.finalizedAt);
-          mismatch(label, "finalClearingPrice", c.finalClearingPrice || "0", state.finalClearingPrice);
-          const status = CampaignStatus[Number(state.status)];
-          mismatch(label, "status", c.status, status === "CREATED" ? "PUBLISHED" : status);
-          mismatch(label, "tiers", JSON.stringify(c.tiers.map(t => [String(t.threshold), t.price])), JSON.stringify(tiers.map((t: any) => [String(t.threshold), String(t.price)])));
-          const localIds = Object.values(orders).filter(o => o.campaignId === c.id).map(o => String(o.onchainOrderId)).sort((a,b) => Number(a)-Number(b));
-          mismatch(label, "order coverage", JSON.stringify(localIds), JSON.stringify(ids.map(String).sort((a: string,b: string) => Number(a)-Number(b))));
+        const campaignById = new Map(campaigns.map(c => [c.id, c]));
+        const ordersByCampaignId = new Map<string, string[]>();
+        for (const o of allOrders) {
+          const list = ordersByCampaignId.get(o.campaignId) ?? [];
+          list.push(String(o.onchainOrderId));
+          ordersByCampaignId.set(o.campaignId, list);
         }
-        for (const o of Object.values(orders)) {
-          if (o.onchainOrderId > chainOrdersCount) continue;
-          const [chain, claimed] = await Promise.all([hub.getOrderDetails(o.onchainOrderId, at), hub.buyerClaimedAmount(o.onchainOrderId, at)]);
-          const label = `Order ${o.id}`, campaign = campaigns.find(c => c.id === o.campaignId);
-          mismatch(label, "campaignId", campaign?.onchainCampaignId, chain.campaignId);
-          for (const field of ["campaignIdentity", "buyerPrincipal", "quantity", "lockedUnitPrice", "committedGross", "isEarlySupporter", "earlyRebateValue", "rebateAllocated", "sellerAllocated", "buyerRefundAllocated"] as const) mismatch(label, field, o[field], chain[field]);
-          mismatch(label, "deliveryStatus", o.deliveryStatus, DeliveryStatus[Number(chain.deliveryStatus)]);
-          mismatch(label, "deliveryTimestamp", o.deliveryTimestamp || 0, chain.deliveryTimestamp);
-          mismatch(label, "deliveryProofHash", o.deliveryProofHash || ethers.ZeroHash, chain.deliveryProofHash);
-          // Both pinned protocols fix a 48-hour window; the getter exposes deliveryTimestamp rather than a deadline field.
-          mismatch(label, "disputeDeadline", o.disputeDeadline || 0, chain.deliveryTimestamp>0n?chain.deliveryTimestamp+172800n:0n);
-          const f = orderFunds(o);
-          mismatch(label, "buyerClaimedAmount", f.buyerClaimedAmount, claimed);
-          mismatch(label, "sellerClaimedAmount", f.sellerClaimedAmount, chain.sellerClaimed ? chain.sellerAllocated : "0");
+        const BATCH_SIZE = 8;
+        const activeCampaigns = mappedCampaigns.filter(c => c.onchainCampaignId! <= chainCampaignsCount);
+        for (let i = 0; i < activeCampaigns.length; i += BATCH_SIZE) {
+          const chunk = activeCampaigns.slice(i, i + BATCH_SIZE);
+          const results = await Promise.all(chunk.map(async (c) => {
+            const [terms, state, tiers, ids] = await Promise.all([
+              hub.campaignTerms(c.onchainCampaignId, at), hub.campaignStates(c.onchainCampaignId, at), hub.getCampaignTiers(c.onchainCampaignId, at), hub.getCampaignOrderIds(c.onchainCampaignId, at),
+            ]);
+            return { c, terms, state, tiers, ids };
+          }));
+          for (const { c, terms, state, tiers, ids } of results) {
+            const label = `Campaign ${c.id}`;
+            for (const field of ["sellerPayoutWallet", "maxPerAccount", "inventoryLimit", "durationSeconds", "deliverySlaSeconds", "earlyRebateEnabled", "earlySlotsCount", "earlyRebateAmount", "earlyRebateBps", "platformFeeBps", "termsHash"] as const) mismatch(label, field, c[field], terms[field]);
+            mismatch(label, "metric", c.metric, Number(terms.metric) === 0 ? "BUYER_COUNT" : "UNITS_COUNT");
+            for (const field of ["startTime", "endTime", "totalUnitsCommitted", "totalBuyerCount", "currentUnlockedTier", "totalGrossCommitted"] as const) mismatch(label, field, c[field], state[field]);
+            mismatch(label, "finalizedAt", c.finalizedAt || 0, state.finalizedAt);
+            mismatch(label, "finalClearingPrice", c.finalClearingPrice || "0", state.finalClearingPrice);
+            const status = CampaignStatus[Number(state.status)];
+            mismatch(label, "status", c.status, status === "CREATED" ? "PUBLISHED" : status);
+            mismatch(label, "tiers", JSON.stringify(c.tiers.map(t => [String(t.threshold), t.price])), JSON.stringify(tiers.map((t: any) => [String(t.threshold), String(t.price)])));
+            const localIds = [...(ordersByCampaignId.get(c.id) ?? [])].sort((a,b) => Number(a)-Number(b));
+            mismatch(label, "order coverage", JSON.stringify(localIds), JSON.stringify(ids.map(String).sort((a: string,b: string) => Number(a)-Number(b))));
+          }
+        }
+        const activeOrders = allOrders.filter(o => o.onchainOrderId <= chainOrdersCount);
+        for (let i = 0; i < activeOrders.length; i += BATCH_SIZE) {
+          const chunk = activeOrders.slice(i, i + BATCH_SIZE);
+          const results = await Promise.all(chunk.map(async (o) => {
+            const [chain, claimed] = await Promise.all([hub.getOrderDetails(o.onchainOrderId, at), hub.buyerClaimedAmount(o.onchainOrderId, at)]);
+            return { o, chain, claimed };
+          }));
+          for (const { o, chain, claimed } of results) {
+            const label = `Order ${o.id}`, campaign = campaignById.get(o.campaignId);
+            mismatch(label, "campaignId", campaign?.onchainCampaignId, chain.campaignId);
+            for (const field of ["campaignIdentity", "buyerPrincipal", "quantity", "lockedUnitPrice", "committedGross", "isEarlySupporter", "earlyRebateValue", "rebateAllocated", "sellerAllocated", "buyerRefundAllocated"] as const) mismatch(label, field, o[field], chain[field]);
+            mismatch(label, "deliveryStatus", o.deliveryStatus, DeliveryStatus[Number(chain.deliveryStatus)]);
+            mismatch(label, "deliveryTimestamp", o.deliveryTimestamp || 0, chain.deliveryTimestamp);
+            mismatch(label, "deliveryProofHash", o.deliveryProofHash || ethers.ZeroHash, chain.deliveryProofHash);
+            // Both pinned protocols fix a 48-hour window; the getter exposes deliveryTimestamp rather than a deadline field.
+            mismatch(label, "disputeDeadline", o.disputeDeadline || 0, chain.deliveryTimestamp>0n?chain.deliveryTimestamp+172800n:0n);
+            const f = orderFunds(o);
+            mismatch(label, "buyerClaimedAmount", f.buyerClaimedAmount, claimed);
+            mismatch(label, "sellerClaimedAmount", f.sellerClaimedAmount, chain.sellerClaimed ? chain.sellerAllocated : "0");
+          }
         }
         perOrderVerified = accountingKnown && coverageVerified && comparisonsBefore === discrepancies.length;
         if (accountingKnown && conservationLawPassed) {
@@ -160,7 +181,7 @@ export class ReconciliationService {
       }
       const endBlock = await provider.getBlock(targetBlock);
       if (endBlock?.hash !== blockHash) throw new Error("block hash changed during reconciliation");
-      if (options?.fixedBlockNumber === undefined && headBlockNumber !== projectionBlock) {
+      if (options?.fixedBlockNumber === undefined && headBlockNumber - projectionBlock > config.reconciliationStaleToleranceBlocks) {
         stale = true;
         discrepancies.push(`Current projection is ${Math.max(0,headBlockNumber-projectionBlock)} blocks behind the observed head; fixed-block proof does not establish current health`);
       }
@@ -171,7 +192,11 @@ export class ReconciliationService {
     finally{ownedProvider?.destroy();}
     const provenDiscrepancy = !conservationLawPassed || discrepancies.some(d => /differs from Hub|missing local|outside Hub|Duplicate|Shortfall|surplus/.test(d));
     let status: ReconciliationReport["status"] = "HEALTHY", severity: ReconciliationReport["severity"] = "NONE";
-    if (provenDiscrepancy) { status = "DISCREPANCY_DETECTED"; severity = "CRITICAL"; }
+    if (provenDiscrepancy) {
+      status = "DISCREPANCY_DETECTED";
+      severity = "CRITICAL";
+      console.error("[RECONCILIATION CRITICAL] Discrepancy detected at block", targetBlock, "count:", discrepancies.length);
+    }
     else if (rpcFailed || !accountingKnown) { status = "UNVERIFIED"; severity = "HIGH"; }
     else if (stale) { status = "STALE"; severity = "MEDIUM"; }
     else if (!perOrderVerified || !coverageVerified || !onchainBalanceVerified) { status = "UNVERIFIED"; severity = "HIGH"; }

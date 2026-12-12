@@ -1001,6 +1001,12 @@ export class TransactionalStore {
   public purgeSupportAttachments(limit:number,now:number){
     if(this.batchDepth>0)throw new StorageConflict();if(!this.isIsolated&&now>Date.now()+30000)throw Error('SUPPORT_RETENTION_INVALID_INPUT');const committed=this.rows.purgeSupportAttachments(limit,now,this.data);for(const r of committed.records)(this.data as any)[r.collection][r.key]=r.value;this.data.auditLogs.unshift(...committed.audit);return{purged:committed.purged};
   }
+  public pruneExpiredTransientRecords(now=Date.now()){
+    if(this.batchDepth>0)throw new StorageConflict();
+    const committed=this.rows.pruneExpiredTransientRecords(now,this.data);
+    for(const item of committed.deleted)delete (this.data as any)[item.collection]?.[item.key];
+    return{pruned:committed.deleted.length};
+  }
   public mutateSupport<T>(selection:import('./rowPersistence').SupportMutationSelection,verify:(state:import('./rowPersistence').SupportState)=>import('./rowPersistence').SupportMutationPlan<T>):T {
     if(this.batchDepth>0)throw Error('CONFLICT: support cannot join an unfinished transaction');const committed=this.rows.mutateSupport(selection,this.data,verify);for(const r of committed.records)(this.data as any)[r.collection][r.key]=r.value;this.data.auditLogs.unshift(...committed.audit);return committed.result;
   }

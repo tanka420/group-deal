@@ -185,7 +185,7 @@ const badgeSellerProjection=()=>{
 };
 const badgeChallengeProjection=()=>"json_set("+publicProjection(['userId','action','walletAddress','message','expiresAt','nonce','chainId','origin'])+",'$.purpose',json(CASE WHEN json_type(record_json,'$.purpose')='object' THEN "+publicProjection(badgePurposeFields,"json_extract(record_json,'$.purpose')")+" ELSE 'null' END))";
 export type ResourceMutationSelection={actorId:string;sessionKey?:string;commandKey:string;kind:'UPLOAD'|'KEYS'|'PROBE'|'CANCEL';versionId?:string;resourceId?:string;campaignId?:string;fingerprints?:string[];includeResourceBytes?:boolean;includeAvailableKeys?:boolean};
-export type ResourceMutationState={auth:ProductMutationState['auth'];product?:Record<string,any>;version?:Record<string,any>;license?:Record<string,any>;resource?:Record<string,any>;campaign?:Record<string,any>;command?:Record<string,any>;commandAudited:boolean;duplicateFingerprint:boolean;availableKeys:Record<string,any>[]};
+export type ResourceMutationState={auth:ProductMutationState['auth'];product?:Record<string,any>;version?:Record<string,any>;license?:Record<string,any>;resource?:Record<string,any>;campaign?:Record<string,any>;command?:Record<string,any>;commandAudited:boolean;duplicateFingerprint:boolean;availableKeys:Record<string,any>[];resourceQuota?:{sellerBytes:number;totalBytes:number}};
 export type ResourceMutationWrite={collection:'resources'|'licenseInventory'|'deliveryProbes'|'resourceCommands';key:string;value:Record<string,any>}|{collection:'campaigns';key:string;value:{deliveryProbeId:string;dryRunDeliveryVerified:true}};
 export type CampaignAmendmentSelection={actorId:string;sessionKey:string;campaignId:string;amendmentId?:string};
 export type CampaignAmendmentState={auth:ProductMutationState['auth'];campaign?:CampaignRecord;commandAudited:boolean};
@@ -418,6 +418,14 @@ export class RowPersistence {
         json_extract(record_json,'$.chainId'),lower(json_extract(record_json,'$.hubAddress')),
         json_extract(record_json,'$.onchainOrderId')
       ) WHERE collection='orders' AND json_extract(record_json,'$.chainId') IS NOT NULL AND json_extract(record_json,'$.hubAddress') IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON domain_records(json_extract(record_json,'$.userId'), json_extract(record_json,'$.createdAt')) WHERE collection='notifications';
+      CREATE INDEX IF NOT EXISTS idx_orders_buyer ON domain_records(json_extract(record_json,'$.buyerAccountId')) WHERE collection='orders';
+      CREATE INDEX IF NOT EXISTS idx_orders_campaign ON domain_records(json_extract(record_json,'$.campaignId')) WHERE collection='orders';
+      CREATE INDEX IF NOT EXISTS idx_campaigns_seller_status ON domain_records(json_extract(record_json,'$.sellerId'), json_extract(record_json,'$.status')) WHERE collection='campaigns';
+      CREATE INDEX IF NOT EXISTS idx_email_outbox_status_next ON domain_records(json_extract(record_json,'$.status'), json_extract(record_json,'$.nextAttemptAt')) WHERE collection='emailOutbox';
+      CREATE INDEX IF NOT EXISTS idx_webhook_queue_status_next ON domain_records(json_extract(record_json,'$.status'), json_extract(record_json,'$.nextAttemptAt')) WHERE collection='webhookQueue';
+      CREATE INDEX IF NOT EXISTS idx_wallet_flows_account_created ON domain_records(json_extract(record_json,'$.accountId'), json_extract(record_json,'$.createdAt')) WHERE collection='walletFlows';
+      CREATE INDEX IF NOT EXISTS idx_signer_res_scope_phase ON domain_records(json_extract(record_json,'$.chainId'), lower(json_extract(record_json,'$.principal')), json_extract(record_json,'$.phase')) WHERE collection='signerReservations';
       CREATE UNIQUE INDEX IF NOT EXISTS domain_campaign_identity_owner ON domain_records(
         json_extract(record_json,'$.accountId'),json_extract(record_json,'$.campaignId')
       ) WHERE collection='campaignIdentities';
@@ -1483,7 +1491,11 @@ export class RowPersistence {
       const previous=one('resourceCommands',[...resourceCommandFields,'inputHash'],selection.commandKey),resource=one('resources',['id','sellerId','productVersionId','fileName','mimeType','sha256','byteLength','createdAt',...(selection.includeResourceBytes?['encryptedPayload']:[])],selection.kind==='CANCEL'?undefined:selection.resourceId??previous?.resourceId),version=one('productVersions',productInventoryFields.version,selection.versionId??resource?.productVersionId),product=one('products',productInventoryFields.product,version?.productId),license=one('licenseVersions',productInventoryFields.license,version?.licenseVersionId),campaign=one('campaigns',['id','sellerId','status','draftProductVersionId','deliveryMethod','deliveryProbeId','dryRunDeliveryVerified'],selection.campaignId);
       const fingerprints=selection.fingerprints??[];if(fingerprints.length>1000||fingerprints.some(f=>!/^[a-f0-9]{64}$/.test(f)))throw Error('VALIDATION: resource fingerprint selection is invalid');const duplicateFingerprint=!!fingerprints.length&&!!this.sqlite.prepare("SELECT 1 FROM domain_records WHERE collection='licenseInventory' AND json_extract(record_json,'$.keyFingerprint') IN ("+fingerprints.map(()=>'?').join(',')+') LIMIT 1').get(...fingerprints);
       const availableKeys:Record<string,any>[]=[];if(selection.includeAvailableKeys&&resource&&(!selection.campaignId||campaign?.deliveryMethod==='LICENSE_KEY')){const rows=this.sqlite.prepare('SELECT record_key,'+productProjection(['id','sellerId','productVersionId','resourceId','status','keyFingerprint','keyEncrypted'])+" AS record_json FROM domain_records WHERE collection='licenseInventory' AND json_extract(record_json,'$.resourceId')=? AND json_extract(record_json,'$.status')='AVAILABLE' ORDER BY record_key LIMIT 10001").all(resource.id) as {record_key:string;record_json:string}[];if(rows.length>10000)throw Error('CONFLICT: probe inventory exceeds supported range');for(const row of rows){const k=JSON.parse(row.record_json);if(k.id!==row.record_key)throw Error('CONFLICT: resource key identity is invalid');availableKeys.push(k);}}
-      const state:ResourceMutationState={auth:this.authSnapshot(selection.actorId,selection.sessionKey),product,version,license,resource,campaign,command:previous,commandAudited:this.resourceCommandAudited(previous),duplicateFingerprint,availableKeys},plan=command(state);if(!plan||typeof (plan as any).then==='function'||plan.result&&typeof (plan.result as any).then==='function')throw Error('CONFLICT: resource command must be synchronous');
+      const resourceQuota = selection.kind==='UPLOAD' ? (() => {
+        const q = this.sqlite.prepare("SELECT COALESCE(SUM(CASE WHEN json_extract(record_json,'$.sellerId')=? THEN CAST(json_extract(record_json,'$.byteLength') AS INTEGER) ELSE 0 END),0) AS sellerBytes, COALESCE(SUM(CAST(json_extract(record_json,'$.byteLength') AS INTEGER)),0) AS totalBytes FROM domain_records WHERE collection='resources'").get(selection.actorId) as {sellerBytes:number;totalBytes:number} | undefined;
+        return { sellerBytes: Number(q?.sellerBytes || 0), totalBytes: Number(q?.totalBytes || 0) };
+      })() : undefined;
+      const state:ResourceMutationState={auth:this.authSnapshot(selection.actorId,selection.sessionKey),product,version,license,resource,campaign,command:previous,commandAudited:this.resourceCommandAudited(previous),duplicateFingerprint,availableKeys,resourceQuota},plan=command(state);if(!plan||typeof (plan as any).then==='function'||plan.result&&typeof (plan.result as any).then==='function')throw Error('CONFLICT: resource command must be synchronous');
       if(plan.replay){if(!state.command||!state.commandAudited||plan.writes.length||plan.audit.length)throw Error('CONFLICT: resource replay scope is invalid');this.sqlite.exec('COMMIT');return{result:plan.result,records:[],audit:[] as DatabaseSchema['auditLogs']};}
       if(selection.kind==='CANCEL'&&(plan.writes.length!==1||plan.audit.length!==1||plan.writes[0].collection!=='resourceCommands'||plan.writes[0].value.status!=='CANCELED'))throw Error('CONFLICT: cancellation write scope is invalid');
       if(plan.writes.filter(w=>w.collection==='resourceCommands').length!==1||!plan.audit.length)throw Error('CONFLICT: resource command receipt and audit are required');assertClean('auditLogs','state');const auditRow=this.sqlite.prepare("SELECT record_json,json_type(record_json) AS type,json_array_length(record_json) AS count,json_extract(record_json,'$[0].hash') AS hash FROM domain_records WHERE collection='auditLogs' AND record_key='state'").get() as {record_json:string;type:string;count:number;hash:string}|undefined;if(!auditRow||auditRow.type!=='array'||auditRow.count&&!/^[a-f0-9]{64}$/.test(auditRow.hash))throw Error('CONFLICT: audit storage unavailable');
@@ -2039,7 +2051,10 @@ export class RowPersistence {
       const marker = this.sqlite.prepare("SELECT revision FROM storage_revision WHERE id = 1").get() as {revision: number} | undefined;
       if ((marker?.revision || 0) !== this.revision) throw new StorageConflict();
       if (marker) this.checkLegacyWriter();
-      else this.sqlite.prepare("INSERT OR REPLACE INTO legacy_snapshot_guard(id,snapshot_hash) VALUES(1,?)").run(this.legacyHash());
+      else {
+        this.sqlite.prepare("INSERT OR REPLACE INTO legacy_snapshot_guard(id,snapshot_hash) VALUES(1,?)").run(this.legacyHash());
+        this.verifiedLegacyDataVersion = -1;
+      }
       const helperTable: Record<string, {table: string; key: string}> = {
         users: {table: "unique_users", key: "user_id"},
         eventJournal: {table: "unique_event_journal", key: "event_key"},
@@ -2112,8 +2127,56 @@ export class RowPersistence {
         AND json_type(record_json, '$.email') = 'text'
     `).run(userId);
   }
+  public pruneExpiredTransientRecords(now: number, data: DatabaseSchema): { deleted: { collection: 'walletChallenges'|'circleLoginAttempts'|'rateLimits'|'authSessions'; key: string }[] } {
+    this.sqlite.exec("BEGIN IMMEDIATE");
+    try {
+      const marker = this.sqlite.prepare("SELECT revision, format_version FROM storage_revision WHERE id = 1").get() as { revision: number; format_version: number } | undefined;
+      if (marker?.format_version !== 2 || marker.revision !== this.revision) throw new StorageConflict();
+      this.checkLegacyWriter();
+      const candidates: { collection: 'walletChallenges'|'circleLoginAttempts'|'rateLimits'|'authSessions'; key: string }[] = [];
+      const add = (collection: 'walletChallenges'|'circleLoginAttempts'|'rateLimits'|'authSessions', sql: string, ...args: any[]) => {
+        const rows = this.sqlite.prepare(sql).all(...args) as { record_key: string }[];
+        for (const r of rows) candidates.push({ collection, key: r.record_key });
+      };
+      add('walletChallenges', "SELECT record_key FROM domain_records WHERE collection='walletChallenges' AND CAST(json_extract(record_json,'$.expiresAt') AS INTEGER) < ? LIMIT 500", now);
+      add('circleLoginAttempts', "SELECT record_key FROM domain_records WHERE collection='circleLoginAttempts' AND CAST(json_extract(record_json,'$.expiresAt') AS INTEGER) < ? LIMIT 500", now);
+      add('rateLimits', "SELECT record_key FROM domain_records WHERE collection='rateLimits' AND CAST(json_extract(record_json,'$.lastAttemptAt') AS INTEGER) < ? AND (json_extract(record_json,'$.blockedUntil') IS NULL OR CAST(json_extract(record_json,'$.blockedUntil') AS INTEGER) < ?) LIMIT 500", now - 86_400_000, now);
+      add('authSessions', "SELECT record_key FROM domain_records WHERE collection='authSessions' AND CAST(json_extract(record_json,'$.expiresAt') AS INTEGER) < ? LIMIT 500", now - 7 * 86_400_000);
+      const deleted: { collection: 'walletChallenges'|'circleLoginAttempts'|'rateLimits'|'authSessions'; key: string }[] = [];
+      const delStmt = this.sqlite.prepare("DELETE FROM domain_records WHERE collection = ? AND record_key = ?");
+      for (const item of candidates) {
+        const mapKey = stringify([item.collection, item.key]);
+        const cached = (data as any)[item.collection]?.[item.key];
+        const persisted = this.persisted.get(mapKey);
+        if (persisted?.json !== (cached === undefined ? undefined : stringify(cached))) continue;
+        delStmt.run(item.collection, item.key);
+        deleted.push(item);
+      }
+      if (deleted.length > 0) {
+        this.sqlite.prepare("UPDATE storage_revision SET revision = ? WHERE id = 1").run(this.revision + 1);
+      }
+      this.sqlite.exec("COMMIT");
+      if (deleted.length > 0) {
+        this.revision++;
+        for (const item of deleted) this.persisted.delete(stringify([item.collection, item.key]));
+      }
+      return { deleted };
+    } catch (error) {
+      this.sqlite.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  private verifiedLegacyDataVersion = -1;
+  private verifiedLegacyTotalChanges = -1;
   private checkLegacyWriter(): void {
+    const dv = (this.sqlite.prepare("PRAGMA data_version").get() as { data_version?: number } | undefined)?.data_version;
+    const tc = (this.sqlite.prepare("SELECT total_changes() AS tc").get() as { tc?: number } | undefined)?.tc;
+    if (typeof dv === "number" && typeof tc === "number" && dv === this.verifiedLegacyDataVersion && tc === this.verifiedLegacyTotalChanges) return;
     const guard = this.sqlite.prepare("SELECT snapshot_hash FROM legacy_snapshot_guard WHERE id=1").get() as {snapshot_hash:string} | undefined;
     if (!guard || guard.snapshot_hash !== this.legacyHash()) throw new LegacyWriterConflict();
+    if (typeof dv === "number" && typeof tc === "number") {
+      this.verifiedLegacyDataVersion = dv;
+      this.verifiedLegacyTotalChanges = tc;
+    }
   }
 }

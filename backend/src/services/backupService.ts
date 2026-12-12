@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
+import * as zlib from "zlib";
 import { store, DatabaseSchema, TransactionalStore } from "../db/store";
 import { config } from "../config";
 import { encryptionKey } from "../utils/crypto";
@@ -10,13 +11,22 @@ export interface BackupEnvelope {
   keyId?: string;
   timestamp: number;
   checksum: string;
+  compression?: "gzip";
+  encoding?: "hex" | "base64";
   ivHex: string;
   authTagHex: string;
-  encryptedDataHex: string;
+  encryptedDataHex?: string;
+  encryptedDataBase64?: string;
 }
 
 export class BackupService {
-  private static metadataAAD(envelope:Pick<BackupEnvelope,'version'|'keyId'|'timestamp'|'checksum'>):Buffer {
+  private static metadataAAD(envelope:Pick<BackupEnvelope,'version'|'keyId'|'timestamp'|'checksum'|'compression'|'encoding'>):Buffer {
+    if (envelope.version === 4) {
+      return Buffer.from('groupdeal:backup:v4:'+JSON.stringify([envelope.version,envelope.keyId,envelope.timestamp,envelope.checksum,envelope.compression||'gzip']));
+    }
+    if (envelope.compression || envelope.encoding) {
+      return Buffer.from('groupdeal:backup:v3:'+JSON.stringify([envelope.version,envelope.keyId,envelope.timestamp,envelope.checksum,envelope.compression||null,envelope.encoding||null]));
+    }
     return Buffer.from('groupdeal:backup:v3:'+JSON.stringify([envelope.version,envelope.keyId,envelope.timestamp,envelope.checksum]));
   }
   private static getBackupDir(source:TransactionalStore,customDir?: string): string {
@@ -45,22 +55,26 @@ export class BackupService {
 
     const plainData = JSON.stringify(
       source.snapshot(),
-      (_k, v) => (typeof v === "bigint" ? v.toString() : v),
-      2
+      (_k, v) => (typeof v === "bigint" ? v.toString() : v)
     );
-    // Hex ciphertext doubles UTF-8 bytes; refuse an archive our bounded reader cannot restore.
-    if(Buffer.byteLength(plainData,'utf8')*2+16384>256*1024*1024)throw new Error('Backup exceeds the supported envelope size');
 
-    // Compute cryptographic integrity checksum
+    // Compute cryptographic integrity checksum of canonical UTF-8 JSON
     const checksum = crypto.createHash("sha256").update(plainData).digest("hex");
+
+    // Compress before AES-256-GCM encryption and encode as base64 (v3+gzip) to break the 256 MB hex ceiling (~8-12x smaller)
+    const compressed = zlib.gzipSync(Buffer.from(plainData, "utf8"), { level: 6 });
+    const maxEnvelopeBytes = Number(process.env.BACKUP_MAX_ENVELOPE_BYTES || 256 * 1024 * 1024);
+    if (Math.ceil((compressed.length * 4) / 3) + 16384 > maxEnvelopeBytes) {
+      throw new Error("Backup exceeds the supported envelope size");
+    }
 
     // AES-256-GCM authenticated encryption
     const key = encryptionKey(config.masterEncryptionKeyId);
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-    cipher.setAAD(this.metadataAAD({version:3,keyId:config.masterEncryptionKeyId,timestamp,checksum}));
+    cipher.setAAD(this.metadataAAD({version:3,keyId:config.masterEncryptionKeyId,timestamp,checksum,compression:"gzip",encoding:"base64"}));
 
-    const encrypted = Buffer.concat([cipher.update(plainData, "utf8"), cipher.final()]);
+    const encrypted = Buffer.concat([cipher.update(compressed), cipher.final()]);
     const authTag = cipher.getAuthTag();
 
     const envelope: BackupEnvelope = {
@@ -68,9 +82,11 @@ export class BackupService {
       keyId: config.masterEncryptionKeyId,
       timestamp,
       checksum,
+      compression: "gzip",
+      encoding: "base64",
       ivHex: iv.toString("hex"),
       authTagHex: authTag.toString("hex"),
-      encryptedDataHex: encrypted.toString("hex"),
+      encryptedDataBase64: encrypted.toString("base64"),
     };
 
     const descriptor=fs.openSync(backupPath,'wx',0o600);
@@ -93,23 +109,31 @@ export class BackupService {
       throw new Error(`Backup file not found at: ${backupPath}`);
     }
 
-    if(fs.statSync(backupPath).size>256*1024*1024)throw new Error("Backup exceeds the supported read size");
+    const maxReadBytes = Number(process.env.BACKUP_MAX_ENVELOPE_BYTES || 256 * 1024 * 1024);
+    if(fs.statSync(backupPath).size>maxReadBytes)throw new Error("Backup exceeds the supported read size");
     const envelopeRaw = fs.readFileSync(backupPath, "utf8");
     const envelope: BackupEnvelope = JSON.parse(envelopeRaw);
 
-    if (![1,2,3].includes(envelope.version)) throw new Error("Unsupported backup envelope version");
-    if(!Number.isSafeInteger(envelope.timestamp)||envelope.timestamp<0||envelope.timestamp>8640000000000000||!/^[a-f0-9]{64}$/.test(envelope.checksum)||!/^[a-f0-9]{24}$/.test(envelope.ivHex)||!/^[a-f0-9]{32}$/.test(envelope.authTagHex)||!/^(?:[a-f0-9]{2})+$/.test(envelope.encryptedDataHex))throw new Error("Malformed backup envelope");
+    if (![1,2,3,4].includes(envelope.version)) throw new Error("Unsupported backup envelope version");
+    if(!Number.isSafeInteger(envelope.timestamp)||envelope.timestamp<0||envelope.timestamp>8640000000000000||!/^[a-f0-9]{64}$/.test(envelope.checksum)||!/^[a-f0-9]{24}$/.test(envelope.ivHex)||!/^[a-f0-9]{32}$/.test(envelope.authTagHex))throw new Error("Malformed backup envelope");
+    const isCompressedBase64 = envelope.version === 4 || (envelope.version === 3 && (envelope.compression === "gzip" || envelope.encoding === "base64" || envelope.encryptedDataBase64 !== undefined));
+    if (isCompressedBase64) {
+      if (envelope.compression !== "gzip" || envelope.encoding !== "base64" || typeof envelope.encryptedDataBase64 !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(envelope.encryptedDataBase64)) throw new Error("Malformed backup envelope");
+    } else if (typeof envelope.encryptedDataHex !== "string" || !/^(?:[a-f0-9]{2})+$/.test(envelope.encryptedDataHex)) {
+      throw new Error("Malformed backup envelope");
+    }
     const key = envelope.version === 1 ? this.deriveKey() : encryptionKey(envelope.keyId!);
     const iv = Buffer.from(envelope.ivHex, "hex");
     const authTag = Buffer.from(envelope.authTagHex, "hex");
-    const encrypted = Buffer.from(envelope.encryptedDataHex, "hex");
+    const encrypted = isCompressedBase64 ? Buffer.from(envelope.encryptedDataBase64!, "base64") : Buffer.from(envelope.encryptedDataHex!, "hex");
 
     const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
     if (envelope.version === 2) decipher.setAAD(Buffer.from(`groupdeal:backup:v2:${envelope.keyId}`));
-    if (envelope.version === 3) decipher.setAAD(this.metadataAAD(envelope));
+    if (envelope.version === 3 || envelope.version === 4) decipher.setAAD(this.metadataAAD(envelope));
     decipher.setAuthTag(authTag);
 
-    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
+    const rawPlain = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    const decrypted = (isCompressedBase64 ? zlib.gunzipSync(rawPlain) : rawPlain).toString("utf8");
 
     // Verify cryptographic integrity checksum
     const computedChecksum = crypto.createHash("sha256").update(decrypted).digest("hex");
@@ -123,7 +147,7 @@ export class BackupService {
     if(!parsed||typeof parsed!=="object"||!Array.isArray(parsed.auditLogs)||!parsed.syncState||!parsed.migrationState)throw new Error("Backup database metadata is incomplete");
     const validateKeys=(value:unknown):void=>{if(value&&typeof value==="object")for(const [key,item] of Object.entries(value)){if(["__proto__","prototype","constructor"].includes(key))throw new Error("Unsafe backup record key");validateKeys(item);}};
     validateKeys(parsed);
-    return {data:parsed,timestamp:envelope.timestamp,checksum:envelope.checksum,envelopeVersion:envelope.version,metadataAuthenticated:envelope.version===3,keyId:envelope.version===1?'legacy':envelope.keyId!};
+    return {data:parsed,timestamp:envelope.timestamp,checksum:envelope.checksum,envelopeVersion:envelope.version,metadataAuthenticated:envelope.version>=3,keyId:envelope.version===1?'legacy':envelope.keyId!};
   }
 
   /** Restore drills produce a separate candidate. Promotion is an explicit operating procedure. */
@@ -162,6 +186,31 @@ export class BackupService {
           fs.unlinkSync(fullPath);
           pruned++;
         }
+      }
+    }
+    return pruned;
+  }
+
+  /**
+   * Prune startup-backups directory to retain only the most recent `keepCount` backups.
+   */
+  public static pruneStartupBackups(startupDir: string, keepCount = 5): number {
+    if (!fs.existsSync(startupDir)) return 0;
+    const entries = fs
+      .readdirSync(startupDir)
+      .filter((f) => f.startsWith("backup_") && f.endsWith(".enc"))
+      .map((f) => {
+        const fullPath = path.join(startupDir, f);
+        return { fullPath, mtimeMs: fs.statSync(fullPath).mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    let pruned = 0;
+    for (const old of entries.slice(Math.max(1, keepCount))) {
+      try {
+        fs.unlinkSync(old.fullPath);
+        pruned++;
+      } catch {
+        // ignore concurrent unlink
       }
     }
     return pruned;

@@ -17,7 +17,13 @@ productMediaRouter.get('/:id',(req,res)=>{
  try{
   if(Object.keys(req.query).length){res.status(400).end();return;}
   const image=readPublicProductImage(req.params.id);if(!image){res.status(404).end();return;}
-  res.set({'Content-Type':image.mimeType,'Content-Length':String(image.bytes.length),'Cache-Control':'public, max-age=31536000, immutable','Content-Security-Policy':"default-src 'none'; sandbox",'ETag':'"'+image.sha256+'"'}).end(image.bytes);
+  const etag='"'+image.sha256+'"';
+  const headers={'Content-Type':image.mimeType,'Cache-Control':'public, max-age=31536000, immutable','Content-Security-Policy':"default-src 'none'; sandbox",'ETag':etag};
+  const ifNoneMatch=req.headers['if-none-match'];
+  if(typeof ifNoneMatch==='string'&&ifNoneMatch.split(',').map(v=>v.trim()).some(v=>v===etag||v==='W/'+etag||v==='*')){
+   res.set(headers).status(304).end();return;
+  }
+  res.set({...headers,'Content-Length':String(image.bytes.length)}).end(image.bytes);
  }catch{res.status(503).end();}
 });
 const bodyError:ErrorRequestHandler=(error,_req,res,_next)=>{res.status(error?.type==='entity.too.large'?413:400).json({error:'MEDIA_INPUT_INVALID'})};

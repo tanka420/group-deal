@@ -8,30 +8,48 @@ import { store } from "../db/store";
  */
 export function encryptionKey(keyId: string, customKey?: string): Buffer {
   if (!/^[-a-zA-Z0-9_]{1,64}$/.test(keyId)) throw new Error("Invalid encryption key identifier");
-  const source = customKey || (keyId === "legacy" ? config.legacyEncryptionKey : keyId === config.masterEncryptionKeyId ? config.masterEncryptionKey : config.previousEncryptionKeys[keyId]);
+  const previous = Object.prototype.hasOwnProperty.call(config.previousEncryptionKeys, keyId)
+    ? config.previousEncryptionKeys[keyId]
+    : undefined;
+  const source = customKey || (keyId === "legacy" ? config.legacyEncryptionKey : keyId === config.masterEncryptionKeyId ? config.masterEncryptionKey : previous);
   if (!source) throw new Error("Encryption key version is unavailable");
   return crypto.createHash("sha256").update(source).digest();
 }
 
-export function encryptEntitlement(plainText: string, customKey?: string): string {
-  const keyId = customKey ? "custom" : config.masterEncryptionKeyId;
-  const iv=crypto.randomBytes(12), cipher=crypto.createCipheriv("aes-256-gcm",encryptionKey(keyId,customKey),iv);
-  cipher.setAAD(Buffer.from("groupdeal:entitlement:v2:"+keyId));
-  const encrypted=Buffer.concat([cipher.update(plainText,"utf8"),cipher.final()]);
-  return ["v2",keyId,iv.toString("hex"),cipher.getAuthTag().toString("hex"),encrypted.toString("hex")].join(":");
+/** Domain-separated HMAC key for signed resource download URLs (never reuses raw AES-GCM key directly). */
+export function downloadHmacKey(keyId: string): Buffer {
+  return crypto.createHmac("sha256", encryptionKey(keyId)).update("groupdeal:resource-download-hmac-key:v2").digest();
 }
 
-export function decryptEntitlement(encryptedPayload: string, customKey?: string): string {
-  const parts=encryptedPayload.split(":"), versioned=parts[0] === "v2";
-  if (versioned ? parts.length !== 5 : parts.length !== 3) throw new Error("Invalid encrypted format");
-  const [keyId,ivHex,authTagHex,cipherText] = versioned ? parts.slice(1) : ["legacy",...parts];
+export function encryptEntitlement(plainText: string, customKey?: string, contextAad?: string): string {
+  const keyId = customKey ? "custom" : config.masterEncryptionKeyId;
+  const iv = crypto.randomBytes(12), cipher = crypto.createCipheriv("aes-256-gcm", encryptionKey(keyId, customKey), iv);
+  if (contextAad) {
+    cipher.setAAD(Buffer.from(`groupdeal:entitlement:v3:${keyId}:${contextAad}`));
+    const encrypted = Buffer.concat([cipher.update(plainText, "utf8"), cipher.final()]);
+    return ["v3", keyId, iv.toString("hex"), cipher.getAuthTag().toString("hex"), encrypted.toString("hex")].join(":");
+  }
+  cipher.setAAD(Buffer.from("groupdeal:entitlement:v2:" + keyId));
+  const encrypted = Buffer.concat([cipher.update(plainText, "utf8"), cipher.final()]);
+  return ["v2", keyId, iv.toString("hex"), cipher.getAuthTag().toString("hex"), encrypted.toString("hex")].join(":");
+}
+
+export function decryptEntitlement(encryptedPayload: string, customKey?: string, contextAad?: string): string {
+  const parts = encryptedPayload.split(":"), version = parts[0] === "v3" ? 3 : parts[0] === "v2" ? 2 : 1;
+  if (version >= 2 ? parts.length !== 5 : parts.length !== 3) throw new Error("Invalid encrypted format");
+  const [keyId, ivHex, authTagHex, cipherText] = version >= 2 ? parts.slice(1) : ["legacy", ...parts];
   if (!/^[a-f0-9]{24}$/i.test(ivHex) || !/^[a-f0-9]{32}$/i.test(authTagHex) || !/^(?:[a-f0-9]{2})*$/i.test(cipherText)) throw new Error("Invalid encrypted format");
-  const key=encryptionKey(keyId,customKey);
+  const key = encryptionKey(keyId, customKey);
   try {
-    const decipher=crypto.createDecipheriv("aes-256-gcm",key,Buffer.from(ivHex,"hex"));
-    if (versioned) decipher.setAAD(Buffer.from("groupdeal:entitlement:v2:"+keyId));
-    decipher.setAuthTag(Buffer.from(authTagHex,"hex"));
-    return Buffer.concat([decipher.update(Buffer.from(cipherText,"hex")),decipher.final()]).toString("utf8");
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivHex, "hex"));
+    if (version === 3) {
+      if (!contextAad) throw new Error("Missing context AAD");
+      decipher.setAAD(Buffer.from(`groupdeal:entitlement:v3:${keyId}:${contextAad}`));
+    } else if (version === 2) {
+      decipher.setAAD(Buffer.from("groupdeal:entitlement:v2:" + keyId));
+    }
+    decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
+    return Buffer.concat([decipher.update(Buffer.from(cipherText, "hex")), decipher.final()]).toString("utf8");
   } catch { throw new Error("Encrypted payload authentication failed"); }
 }
 

@@ -34,6 +34,9 @@ import {publicHealth} from './services/publicHealth';
 import {selectRecoveryApplication} from './services/recoveryApplication';
 import {startVerifiedRuntime} from './services/verifiedStartup';
 import {ReconciliationService} from './services/reconciliationService';
+import * as path from "path";
+import { BackupService } from "./services/backupService";
+import { gcUnreferencedProductImages } from "./services/productMediaService";
 
 const app = express();
 app.disable("x-powered-by");
@@ -295,7 +298,12 @@ export async function startServer(fixture?:LocalStartupFixture) {
     const timers=[
       setInterval(() => {
         if(supportSweepRunning)return;supportSweepRunning=true;
-        void import('./services/supportRetention').then(({supportRetentionSweep})=>supportRetentionSweep()).catch(()=>console.warn('[SUPPORT RETENTION] Processing failed')).finally(()=>{supportSweepRunning=false;});
+        void import('./services/supportRetention').then(({supportRetentionSweep})=>{
+          supportRetentionSweep();
+          try { store.pruneExpiredTransientRecords(); } catch { console.warn('[TRANSIENT PRUNE] Processing failed'); }
+          try { gcUnreferencedProductImages(); } catch { console.warn('[MEDIA GC] Processing failed'); }
+          try { BackupService.pruneStartupBackups(path.join(store.storageDirectory, 'startup-backups'), 5); } catch { console.warn('[BACKUP PRUNE] Processing failed'); }
+        }).catch(()=>console.warn('[SUPPORT RETENTION] Processing failed')).finally(()=>{supportSweepRunning=false;});
       },3600000),
       setInterval(() => {
         if(emailOutboxRunning)return;emailOutboxRunning=true;

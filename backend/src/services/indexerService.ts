@@ -20,6 +20,8 @@ export class IndexerProjection {
   private sideEffectTarget?:TransactionalStore;
   private provider: ethers.JsonRpcProvider | null = null;
   private wsProvider: ethers.WebSocketProvider | null = null;
+  private wsReconnectTimer: NodeJS.Timeout | null = null;
+  private wsReconnectDelayMs = 2000;
   private hubContract: ethers.Contract | null = null;
   private isRunning = false;
   private pollTimer: NodeJS.Timeout | null = null;
@@ -54,25 +56,7 @@ export class IndexerProjection {
 
       // Attempt WebSocket real-time subscription for immediate deterministic block notifications
       if (config.arcWsUrl) {
-        try {
-          this.wsProvider = new ethers.WebSocketProvider(config.arcWsUrl, config.arcChainId, {
-            staticNetwork: true,
-          });
-          // ws may emit an asynchronous error when closed before connecting. Keep endpoint credentials out of logs.
-          this.wsProvider.websocket.onerror=()=>console.warn("[INDEXER WS] Socket error; HTTP polling remains the recovery path");
-          this.wsProvider.on("block", async (blockNumber: number) => {
-            try {
-              await this.syncBlocks();
-            } catch (err: any) {
-              console.warn(`[INDEXER WS] Sync failed at block ${blockNumber}; retry through the configured HTTP pool`);
-            }
-          });
-          console.log(`[INDEXER WS] Subscribed to real-time blocks`);
-        } catch (wsErr: any) {
-          console.warn(`[INDEXER WS] WebSocket unavailable; using the configured HTTP poller`);
-          if(this.wsProvider)void this.wsProvider.destroy().catch(()=>{});
-          this.wsProvider = null;
-        }
+        this.connectWebSocket();
       }
 
       // Initial catch-up sync
@@ -97,11 +81,66 @@ export class IndexerProjection {
     }
   }
 
+  private connectWebSocket(): void {
+    if (!config.arcWsUrl || this.wsProvider) return;
+    try {
+      const ws = new ethers.WebSocketProvider(config.arcWsUrl, config.arcChainId, {
+        staticNetwork: true,
+      });
+      this.wsProvider = ws;
+      let reconnectScheduled = false;
+      const scheduleReconnect = () => {
+        if (reconnectScheduled || !this.isRunning) return;
+        reconnectScheduled = true;
+        if (this.wsProvider === ws) {
+          this.wsProvider = null;
+          void ws.destroy().catch(() => {});
+        }
+        const delay = this.wsReconnectDelayMs;
+        this.wsReconnectDelayMs = Math.min(60000, this.wsReconnectDelayMs * 2);
+        if (this.wsReconnectTimer) clearTimeout(this.wsReconnectTimer);
+        this.wsReconnectTimer = setTimeout(() => {
+          this.wsReconnectTimer = null;
+          if (this.isRunning) this.connectWebSocket();
+        }, delay);
+      };
+      // ws may emit an asynchronous error when closed before connecting. Keep endpoint credentials out of logs.
+      ws.websocket.onerror = () => {
+        console.warn("[INDEXER WS] Socket error; HTTP polling remains the recovery path");
+        scheduleReconnect();
+      };
+      (ws.websocket as any).onclose = () => {
+        if (this.isRunning) {
+          console.warn("[INDEXER WS] Socket closed; scheduling reconnect while HTTP polling continues");
+          scheduleReconnect();
+        }
+      };
+      ws.on("block", async (blockNumber: number) => {
+        this.wsReconnectDelayMs = 2000;
+        try {
+          await this.syncBlocks();
+        } catch {
+          console.warn(`[INDEXER WS] Sync failed at block ${blockNumber}; retry through the configured HTTP pool`);
+        }
+      });
+      console.log(`[INDEXER WS] Subscribed to real-time blocks`);
+    } catch {
+      console.warn(`[INDEXER WS] WebSocket unavailable; using the configured HTTP poller`);
+      if (this.wsProvider) void this.wsProvider.destroy().catch(() => {});
+      this.wsProvider = null;
+    }
+  }
+
   public stop(): void {
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
     }
+    if (this.wsReconnectTimer) {
+      clearTimeout(this.wsReconnectTimer);
+      this.wsReconnectTimer = null;
+    }
+    this.wsReconnectDelayMs = 2000;
     if (this.wsProvider) {
       try {
         void this.wsProvider.destroy().catch(()=>{});
@@ -144,9 +183,22 @@ export class IndexerProjection {
       if (targetBlock < last) throw new Error("RPC head is behind the durable indexer cursor");
       if (state.syncState.lastIndexedBlockHash && (await readCanonicalBlock(this.provider,last)).hash.toLowerCase() !== state.syncState.lastIndexedBlockHash.toLowerCase())
         throw new Error("EVENT_EVIDENCE_INVALID: durable cursor block hash changed; prepare a shadow rebuild");
-      for (let from = last+1; from <= targetBlock; from += rangeSize) {
-        const to = Math.min(from+rangeSize-1,targetBlock);
-        await this.processBlockRange(from,to);
+      let currentRangeSize = rangeSize;
+      for (let from = last+1; from <= targetBlock; ) {
+        const to = Math.min(from + currentRangeSize - 1, targetBlock);
+        try {
+          await this.processBlockRange(from, to);
+          from = to + 1;
+        } catch (err: any) {
+          const msg = String(err?.message || err || "");
+          const isRangeLimit = /limit|range|too many|exceed|10000|query returned more/i.test(msg);
+          if (isRangeLimit && currentRangeSize > 10) {
+            currentRangeSize = Math.max(10, Math.floor(currentRangeSize / 2));
+            console.warn(`[INDEXER] Reducing getLogs rangeSize to ${currentRangeSize} for retry from block ${from}`);
+            continue;
+          }
+          throw err;
+        }
       }
     });
     this.syncQueue = batch.catch(() => {});

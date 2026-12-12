@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { ethers } from "ethers";
 import { store } from "../db/store";
 import {StorageConflict,LegacyWriterConflict} from "../db/rowPersistence";
-import { encryptEntitlement,decryptEntitlement,encryptionKey } from "../utils/crypto";
+import { encryptEntitlement,decryptEntitlement,downloadHmacKey } from "../utils/crypto";
 import type { DigitalResource, ResourceGrant } from "../domain/delivery";
 import { OperationService } from "./operationService";
 import { HUB_ABI } from "../contracts/hubAbi";
@@ -100,12 +100,12 @@ export class ResourceDeliveryService {
   public static signedDownload(userId:string,grantId:string,proof?:SessionProof) {
     const file=this.download(userId,grantId,proof);
     const expiresAt=Math.floor(Date.now()/1000)+600,keyId=config.masterEncryptionKeyId;
-    const signature=crypto.createHmac("sha256",encryptionKey(keyId)).update(`resource-download:v1:${userId}:${grantId}:${expiresAt}`).digest("hex");
+    const signature=crypto.createHmac("sha256",downloadHmacKey(keyId)).update(`resource-download:v2:${userId}:${grantId}:${expiresAt}`).digest("hex");
     return {grantId,fileName:file.fileName,mimeType:file.mimeType,byteLength:file.bytes.length,sha256:file.sha256,expiresAt,url:`/api/delivery/grants/${encodeURIComponent(grantId)}/download?expiresAt=${expiresAt}&keyId=${encodeURIComponent(keyId)}&signature=${signature}`};
   }
   public static verifyDownloadToken(userId:string,grantId:string,expiresAt:string,keyId:string,signature:string):void {
     if(!/^\d+$/.test(expiresAt)||!Number.isSafeInteger(Number(expiresAt))||Number(expiresAt)<Math.floor(Date.now()/1000)||Number(expiresAt)>Math.floor(Date.now()/1000)+600||!/^[-a-zA-Z0-9_]{1,64}$/.test(keyId)||!/^[a-f0-9]{64}$/.test(signature))throw new ResourceAccessError('RESOURCE_DOWNLOAD_TOKEN_INVALID');
-    const expected=crypto.createHmac("sha256",encryptionKey(keyId)).update(`resource-download:v1:${userId}:${grantId}:${expiresAt}`).digest("hex");
+    const expected=crypto.createHmac("sha256",downloadHmacKey(keyId)).update(`resource-download:v2:${userId}:${grantId}:${expiresAt}`).digest("hex");
     if(!crypto.timingSafeEqual(Buffer.from(expected,"hex"),Buffer.from(signature,"hex")))throw new ResourceAccessError('RESOURCE_DOWNLOAD_TOKEN_INVALID');
   }
   /** Release RESERVED license keys back to AVAILABLE and cancel STAGED grants when an order/delivery cannot complete. */
