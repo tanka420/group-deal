@@ -299,25 +299,28 @@ export class IndexerProjection {
       }finally{this.projecting=undefined;this.sideEffectTarget=undefined;}
     },cursor);
     if (this.sideEffects && (releaseStagedOrders.size > 0 || releaseStagedCampaigns.size > 0)) {
-      this.projection.transaction(() => {
-        const orderSet = new Set(releaseStagedOrders);
-        if (releaseStagedCampaigns.size > 0) {
-          for (const order of Object.values(this.projection.db.orders)) {
-            if (releaseStagedCampaigns.has(order.campaignId)) orderSet.add(order.id);
+      const orderSet = new Set(releaseStagedOrders);
+      if (releaseStagedCampaigns.size > 0) {
+        for (const order of Object.values(this.projection.db.orders)) {
+          if (releaseStagedCampaigns.has(order.campaignId)) orderSet.add(order.id);
+        }
+      }
+      const hasStagedGrants = orderSet.size > 0 && Object.values(this.projection.db.resourceGrants).some(grant => orderSet.has(grant.orderId) && grant.state === 'STAGED');
+      const hasReservedKeys = orderSet.size > 0 && Object.values(this.projection.db.licenseInventory).some(key => key.status === 'RESERVED' && key.orderId && orderSet.has(key.orderId));
+      if (hasStagedGrants || hasReservedKeys) {
+        this.projection.transaction(() => {
+          for (const grant of Object.values(this.projection.db.resourceGrants)) {
+            if (orderSet.has(grant.orderId) && grant.state === 'STAGED') grant.state = 'CANCELLED';
           }
-        }
-        if (orderSet.size === 0) return;
-        for (const grant of Object.values(this.projection.db.resourceGrants)) {
-          if (orderSet.has(grant.orderId) && grant.state === 'STAGED') grant.state = 'CANCELLED';
-        }
-        for (const key of Object.values(this.projection.db.licenseInventory)) {
-          if (key.status === 'RESERVED' && key.orderId && orderSet.has(key.orderId)) {
-            key.status = 'AVAILABLE';
-            delete key.orderId;
-            delete key.operationId;
+          for (const key of Object.values(this.projection.db.licenseInventory)) {
+            if (key.status === 'RESERVED' && key.orderId && orderSet.has(key.orderId)) {
+              key.status = 'AVAILABLE';
+              delete key.orderId;
+              delete key.operationId;
+            }
           }
-        }
-      });
+        });
+      }
     }
   }
 
