@@ -3,7 +3,7 @@ name: Local candidate checks
 on:
   pull_request:
   push:
-    branches: [main, master, 'codex/**']
+    branches: [main, master, 'codex/**', 'anti/**']
   workflow_dispatch:
     inputs:
       scope:
@@ -304,7 +304,13 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '24.21.0'
-          package-manager-cache: false
+          cache: 'npm'
+          cache-dependency-path: |
+            contracts/package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+            sdk/package-lock.json
+            integrations/cloudflare-receiver/package-lock.json
       - name: Locked package manager
         run: |
           npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
@@ -349,7 +355,13 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '24.21.0'
-          package-manager-cache: false
+          cache: 'npm'
+          cache-dependency-path: |
+            contracts/package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+            sdk/package-lock.json
+            integrations/cloudflare-receiver/package-lock.json
       - name: Verify pinned application delta before installing dependencies
         run: node scripts/run_current_arc_delta.cjs --check-scope
       - name: Locked package manager and affected workspaces

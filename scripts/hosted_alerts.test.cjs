@@ -37,3 +37,13 @@ test('rejected recipient or lost final persistence keeps delivery pending review
 test('invalid state and CLI input fail closed without importing the backend or logging private arguments',()=>{
  assert.throws(()=>transition({...freshState(),failureCount:95},obs()),/ALERT_STATE_INVALID/);const r=cp.spawnSync(process.execPath,[path.join(__dirname,'hosted_alerts.cjs'),'--unknown','private-provider-diagnostic'],{encoding:'utf8',windowsHide:true});assert.equal(r.status,1);assert.ok((r.stdout+r.stderr).includes('ALERT_ARGUMENTS_INVALID'));assert.ok(!(r.stdout+r.stderr).includes('private-provider-diagnostic'));
 });
+test('testnet.groupdeal.tech endpoint is accepted and REVIEW_REQUIRED unlocks after 6h cooldown without permanent wedge',async()=>{
+ const testnetReply={...reply,endpoint:'https://testnet.groupdeal.tech/api/health'};
+ assert.equal(selectObservation(entry(testnetReply),now).status,'UP');
+ const d=incident();let state;await deliver(d,recipient,smtp,()=>({sendMail:async()=>{throw Error('transient-smtp');}}),s=>{state=structuredClone(s);});
+ assert.equal(state.incident.alertDelivery,'REVIEW_REQUIRED');
+ const afterCooldownUp=transition(state,{id:String((now+6*3600000+60000)*1000),status:'UP',code:'LIVENESS_OBSERVED',observedAt:new Date(now+6*3600000+60000).toISOString()});
+ assert.equal(afterCooldownUp.code,'ALERT_REVIEW_COOLDOWN_CLEARED');assert.equal(afterCooldownUp.state.incident,null);
+ const afterCooldownFail=transition(state,{id:String((now+6*3600000+60000)*1000),status:'ATTENTION',code:'BACKUP_STALE',observedAt:new Date(now+6*3600000+60000).toISOString()},()=>id.replace(/1$/,'9'));
+ assert.equal(afterCooldownFail.action.kind,'INCIDENT');assert.equal(afterCooldownFail.action.incidentId,id.replace(/1$/,'9'));
+});

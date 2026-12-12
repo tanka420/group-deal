@@ -1,0 +1,41 @@
+[Unit]
+Description=GroupDeal Arc Testnet Application (testnet.groupdeal.tech)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=groupdeal
+Group=groupdeal
+WorkingDirectory=/opt/groupdeal/app
+EnvironmentFile=-/opt/groupdeal/app/backend/.env
+Environment=NODE_ENV=production
+Environment=GROUPDEAL_RECOVERY_MODE=1
+Environment=GROUPDEAL_EXPECTED_PUBLIC_URL=https://testnet.groupdeal.tech
+Environment=GROUPDEAL_EXPECTED_PORT=18420
+Environment=TRUST_PROXY_HOPS=1
+Environment=RECONCILIATION_STALE_TOLERANCE_BLOCKS=5
+Environment=PRODUCT_MEDIA_GLOBAL_QUOTA_BYTES=268435456
+ExecStart=/usr/bin/node /opt/groupdeal/app/config/hosted/start.cjs
+Restart=on-failure
+RestartSec=5s
+KillSignal=SIGTERM
+TimeoutStopSec=30s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=groupdeal-testnet
+
+# Process sandboxing & filesystem hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/opt/groupdeal/app/.cache /opt/groupdeal/app/reports
+
+[Install]
+WantedBy=multi-user.target
