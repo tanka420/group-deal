@@ -99,7 +99,9 @@ const toolPaths=[
  "backend/dist/domain/bridgeReceipt.js",
  "backend/dist/domain/bridgeRequest.js",
  "backend/dist/domain/bridgeTransfer.js",
- "backend/dist/domain/signerReservation.js"
+ "backend/dist/domain/signerReservation.js",
+ "backend/src/domain/sellerIdentity.ts",
+ "backend/dist/domain/sellerIdentity.js"
 ];
 const inputs=()=>toolPaths.map(p=>({path:p,sha256:sha(bytes(p))}));
 const files=['groupdeal.sqlite','groupdeal.sqlite-wal','groupdeal.sqlite-shm','groupdeal_db.json','groupdeal_db.json.tmp'];

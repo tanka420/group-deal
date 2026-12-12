@@ -148,7 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Right Actions & Account Dropdown */}
         <div className="header-actions">
           {/* Funding & Testnet Faucet */}
-          <button
+          {!user&&<button
             className="btn btn-sm btn-secondary header-funding"
             aria-label={language==='en'?'Fund USDC':'Nạp USDC'}
             onClick={event => {event.currentTarget.focus();setIsFundingModalOpen(true);}}
@@ -156,7 +156,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Coins size={15} color="var(--warning)" />
             <span>{language==="en"?"Fund USDC":"Nạp USDC"}</span>
-          </button>
+          </button>}
 
           <button type="button" className="btn btn-secondary header-language"
             aria-label={language==='en'?'Language: English':'Ngôn ngữ: Tiếng Việt'}

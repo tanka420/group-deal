@@ -167,3 +167,27 @@
   - `npm --prefix frontend run typecheck` & `npm --prefix frontend run build` — **PASS** (`vite build` 1.48s)
   - `batch_1a_security_ops.test.ts` (4), `batch_1b_lifecycle_deadlocks.test.ts` (8), `batch_2a_durability_scaling.test.ts` (8) — **PASS**
 - **Commit:** `1116296`
+
+
+### 2026-12-13 — Sửa lỗi CI (`Local candidate checks`) & đồng bộ hợp đồng Recovery + Playwright E2E
+- **Nguyên nhân các lỗi CI đã bắt & xử lý triệt để:**
+  1. **Run `49001171474` (`065e011`):** `gate_g3_verification.test.ts` kỳ vọng `encryptedDataHex` cũ của backup v3 (nay dùng gzip + `encryptedDataBase64`); đồng thời `signerReservationSnapshot` giữ đúng 1 bản ghi `RELEASED` có `nonce` cao nhất để kiểm tra tuần tự nonce RPC cùng ví trong `order_action.test.ts` pass trong khi vẫn chặn triệt để deadlock 64-tx.
+  2. **Run `49004384934` & Pre-flight Playwright E2E:**
+     - `recovery_dependency_freshness.test.ts`: bổ sung `backend/src/domain/sellerIdentity.ts` (và `backend/dist/domain/sellerIdentity.js` trong `scripts/drill_recovery_api.cjs`) vào 6 danh sách tool-input của cụm recovery (`recoveryDrillService`, `shadowPreparation`, `runtimeBackup`, `restoredWorkPreparation`, `legacyReviewPreparation`, `drill_recovery_api.cjs`).
+     - `backend/src/services/indexerService.ts`: tách bỏ runtime import `ResourceDeliveryService`, giải phóng `STAGED` grants và `RESERVED` license keys trực tiếp trên `this.projection` trong cùng transaction khi `sideEffects` bật.
+     - **Playwright E2E UI contracts (bắt sớm cục bộ trước khi push):**
+       - `frontend/src/pages/HomePage.tsx`: bỏ prop `fetchPriority="high"` (camelCase gây cảnh báo `console.error` ở React 18 trong `app.spec.ts`).
+       - `frontend/src/components/Header.tsx`: giữ `{!user && ...}` cho nút `.header-funding` trên thanh trên cùng để không trùng 2 nút `Nạp USDC` với menu tài khoản khi đã đăng nhập (`app.spec.ts`).
+       - `frontend/src/components/FundingModal.tsx`: giữ tab `Bridge · Sắp ra mắt / Hồ sơ cũ` và các trường preview `disabled` theo hợp đồng an toàn planned-bridge (`app.spec.ts`, `funding_recovery.spec.ts`).
+       - `frontend/src/components/PreTxModal.tsx`: giữ banner OTP `WalletCircleAuth` inline mà không chặn checkbox đồng ý của test preflight Circle (`guest_checkout.spec.ts`), giữ lựa chọn `OTHER_USDC` và nhãn nút `Approve USDC & Cam kết mua` / `Tiếp tục: báo giá và nạp USDC` (`reown_lazy.spec.ts`, `purchase_budget.spec.ts`, `checkout.spec.ts`).
+       - `frontend/src/components/PurchaseBudgetReview.tsx`, `CircleFeeReviewModal.tsx`, `ExternalFeeReviewModal.tsx`: dùng `formatExactNativeUsdc` cho số tiền/ngân sách/shortfall 18 số lẻ và nhãn `Bước 1/2: Cấp quyền USDC` / `Bước 2/2: Cam kết mua` (`purchase_budget.spec.ts`, `external_fee_review.spec.ts`, `circle_fee_review.spec.ts`, `checkout.spec.ts`).
+       - `frontend/src/pages/CampaignDetailPage.tsx`: giữ `.deal-purchase-dock` luôn render (nút `disabled` khi deal hết hạn) cho `guest_checkout.spec.ts`.
+       - `frontend/src/components/DialogSurface.tsx`: giữ hành vi focus mặc định của `showModal()` (nút đóng nhận focus đầu tiên) cho `operator_navigation.spec.ts`.
+       - `frontend/src/components/OperatorWorkspaceNavigation.tsx`: khớp nhãn chính xác (`Seller and distribution rights`, `Operations`/`Vận hành`, `Nhật ký Kiểm toán`) và đặt `LOGS` ở cuối nhóm thứ 4 (`System & Audit`) cho `operator_navigation.spec.ts`.
+       - `frontend/src/components/SellerCreateDeal.tsx`: khớp tiêu đề `Sản phẩm, license và quyền phân phối` và nút `Dùng phiên bản này` / `Use this version` trong `SellerProductPicker` (`product_operations.spec.ts`, `campaign_draft_recovery.spec.ts`).
+       - `frontend/src/services/signerHoldMessage.ts`: bổ sung thông điệp song ngữ cho mã `SIGNER_EXPIRY_DROPPED_TX_READ_UNAVAILABLE` (`payment_error_presentation.spec.ts`).
+- **Kiểm thử cục bộ trước khi push (PASS 100%):**
+  - `pipeline_verification.cjs --only=backend-build,recovery-dependencies,test-types,frontend-build,ops-types,secret-scan` — **PASS** (`recovery_dependency_freshness` 15/15 + toàn bộ recovery regressions, `secret-scan` 1458 files 0 findings)
+  - `pipeline_verification.cjs --only=demo-operations,sdk,wallet-runtime,bridge-recovery-and-fees,purchase-budget,circle-fee-review,operation-projection-recovery,circle-decoder,ops-preflight,fallback-fee-review,fallback-package` — **PASS**
+  - `browser-built` (6/6), `wallet-login-browser` (14/14), `checkout-browser` (10/10), `external-fee-browser` (16/16), `checkout-built` (10/10), `fallback-browser` (24/24) — **PASS**
+  - Playwright core specs (`app`, `campaign_draft_recovery`, `funding_recovery`, `guest_checkout`, `navigation_foundation`, `operator_navigation`, `managed_dialogs`, `payment_error_presentation`, `payment_safety`, `product_operations`, `purchase_budget`, `seller_workspace`, `circle_fee_review`) — **PASS**

@@ -107,7 +107,8 @@ const paths=[
  "backend/src/domain/bridgeTransfer.ts",
  "backend/src/domain/bridgeReceipt.ts",
  "backend/src/domain/bridgeRequest.ts",
- "backend/src/domain/bridgeClosure.ts"
+ "backend/src/domain/bridgeClosure.ts",
+ "backend/src/domain/sellerIdentity.ts"
 ];
 export const runtimeBackupInputs=()=>paths.map(file=>({path:file,sha256:sha(fs.readFileSync(path.join(root,file)))}));
 /** An offline, stable physical copy. Live/source databases never get a SQLite connection or writes. */

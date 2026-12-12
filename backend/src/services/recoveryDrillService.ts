@@ -62,7 +62,8 @@ const toolPaths=[
  "backend/src/domain/bridgeTransfer.ts",
  "backend/src/domain/bridgeReceipt.ts",
  "backend/src/domain/bridgeRequest.ts",
- "backend/src/domain/bridgeClosure.ts"
+ "backend/src/domain/bridgeClosure.ts",
+ "backend/src/domain/sellerIdentity.ts"
 ];
 const toolInputs=()=>toolPaths.map(file=>({path:file,sha256:hash(fs.readFileSync(path.join(root,file)))}));
 export const recoveryDrillInputs=toolInputs;

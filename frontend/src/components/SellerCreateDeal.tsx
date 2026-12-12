@@ -296,7 +296,7 @@ function SellerProductPicker({disabled,onSelect}:{disabled:boolean;onSelect:(pro
     </section>
     <section className="glass-card" aria-label={text("Chọn sản phẩm để tạo deal","Select a product for this deal")}>
       <div className="ui-row" style={{justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:"0.75rem"}}>
-        <div><h3>{text("Chọn sản phẩm của bạn","Select one of your products")}</h3><p className="muted">{text("Tạo mới, chỉnh sửa phiên bản hoặc tải tệp giao hàng tại tab Sản phẩm.","Create, version, or upload delivery files in the Products tab.")}</p></div>
+        <div><h3>{text("Sản phẩm, license và quyền phân phối","Products, licenses and distribution rights")}</h3><p className="muted">{text("Tạo mới, chỉnh sửa phiên bản hoặc tải tệp giao hàng tại tab Sản phẩm.","Create, version, or upload delivery files in the Products tab.")}</p></div>
         <a className="btn btn-secondary" href="/seller/products">{text("Mở mục Sản phẩm","Open Products")}</a>
       </div>
       {loading&&<p role="status" className="muted">{text("Đang tải danh sách sản phẩm…","Loading your products…")}</p>}
@@ -309,7 +309,7 @@ function SellerProductPicker({disabled,onSelect}:{disabled:boolean;onSelect:(pro
             <strong>{item.version.title}</strong>
             <p className="muted" style={{margin:"0.25rem 0 0",fontSize:"0.88rem"}}>{item.license.edition} · {item.license.seatsPerUnit} {text("seat/đơn vị","seats/unit")} · {rightsOk?text("Quyền phân phối đã duyệt","Rights approved"):text("Chưa duyệt quyền phân phối","Rights pending approval")}</p>
           </div>
-          <button type="button" className="btn btn-primary" disabled={disabled} onClick={()=>onSelect(item)}>{text("Chọn sản phẩm này","Use this product")}</button>
+          <button type="button" className="btn btn-primary" disabled={disabled} onClick={()=>onSelect(item)}>{text("Dùng phiên bản này","Use this version")}</button>
         </li>;
       })}</ul>}
     </section>

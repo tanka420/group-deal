@@ -3,16 +3,16 @@ import {createPortal} from 'react-dom';
 import {ethers} from 'ethers';
 import {useDealLanguage} from './DealPresentation';
 import {assertCircleFeeBudget,circleFeeIsFresh,readCircleFeeBudget,type CircleFeeBudget,type CircleFeeRequest} from '../services/circleFeeReview';
-import {formatCompactNativeUsdc,formatExactNativeUsdc} from '../utils/formatGas';
+import {formatExactNativeUsdc} from '../utils/formatGas';
 
 type View={phase:'loading'|'ready'|'unavailable';budget?:CircleFeeBudget};
-const labels={USDC_APPROVE:['Bước 1/2: Duyệt USDC cho hợp đồng','Step 1/2: Approve USDC for contract'],CREATE_CAMPAIGN:['Xuất bản deal','Publish deal'],COMMIT_BUY:['Bước 2/2: Cam kết mua vào escrow','Step 2/2: Commit purchase into escrow'],RECORD_DELIVERY:['Giao tài nguyên','Deliver resource'],CLAIM_BUYER:['Rút rebate và tiền hoàn','Withdraw rebates and refunds'],CLAIM_SELLER:['Rút doanh thu','Withdraw proceeds'],CONFIRM_RECEIPT:['Xác nhận nhận hàng','Confirm delivery'],OPEN_DISPUTE:['Mở tranh chấp','Open dispute'],CLAIM_DELIVERY_BREACH:['Yêu cầu hoàn tiền quá SLA','Request refund after SLA breach'],SETTLE_UNDISPUTED:['Quyết toán sau 48h','Settle after 48 hours'],FINALIZE_CAMPAIGN:['Chốt chiến dịch','Finalize campaign'],CANCEL_DRAFT_CAMPAIGN:['Hủy chiến dịch','Cancel campaign'],RESOLVE_DISPUTE:['Phân xử','Resolve dispute']} as const;
+const labels={USDC_APPROVE:['Bước 1/2: Cấp quyền USDC','Step 1/2: Approve USDC'],CREATE_CAMPAIGN:['Xuất bản deal','Publish deal'],COMMIT_BUY:['Bước 2/2: Cam kết mua','Step 2/2: Commit purchase'],RECORD_DELIVERY:['Giao tài nguyên','Deliver resource'],CLAIM_BUYER:['Rút rebate và tiền hoàn','Withdraw rebates and refunds'],CLAIM_SELLER:['Rút doanh thu','Withdraw proceeds'],CONFIRM_RECEIPT:['Xác nhận nhận hàng','Confirm delivery'],OPEN_DISPUTE:['Mở tranh chấp','Open dispute'],CLAIM_DELIVERY_BREACH:['Yêu cầu hoàn tiền quá SLA','Request refund after SLA breach'],SETTLE_UNDISPUTED:['Quyết toán sau 48h','Settle after 48 hours'],FINALIZE_CAMPAIGN:['Chốt chiến dịch','Finalize campaign'],CANCEL_DRAFT_CAMPAIGN:['Hủy chiến dịch','Cancel campaign'],RESOLVE_DISPUTE:['Phân xử','Resolve dispute']} as const;
 export function CircleFeeReviewModal({request,onApprove,onCancel}:{request:CircleFeeRequest;onApprove:(budget:CircleFeeBudget)=>void;onCancel:()=>void}){
  const {text}=useDealLanguage(),dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),[view,setView]=useState<View>({phase:'loading'}),[version,setVersion]=useState(0),[agreed,setAgreed]=useState(false),[now,setNow]=useState(Date.now());
  useEffect(()=>{const el=dialog.current,previous=document.activeElement instanceof HTMLElement?document.activeElement:null;el?.showModal();heading.current?.focus({preventScroll:true});if(el)el.scrollTop=0;return()=>{el?.close();if(previous?.isConnected)previous.focus();};},[]);
  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
  useEffect(()=>{let current=true;setAgreed(false);setView({phase:'loading'});void readCircleFeeBudget(request,request.assertCurrent).then(budget=>{if(current)setView({phase:'ready',budget});},()=>{if(current)setView({phase:'unavailable'});});return()=>{current=false;};},[request,version]);
- const budget=view.phase==='ready'?view.budget:undefined,fresh=budget&&circleFeeIsFresh(budget,now),canAgree=Boolean(fresh&&budget?.shortfall===0n),format=formatCompactNativeUsdc;
+ const budget=view.phase==='ready'?view.budget:undefined,fresh=budget&&circleFeeIsFresh(budget,now),canAgree=Boolean(fresh&&budget?.shortfall===0n),format=formatExactNativeUsdc;
  const confirm=()=>{if(!agreed||!budget)return;try{request.assertCurrent();assertCircleFeeBudget(budget,request);onApprove(budget);}catch{setAgreed(false);setView({phase:'unavailable'});}};
  const refresh=()=>{setAgreed(false);setView({phase:'loading'});setVersion(v=>v+1);};
  const label=labels[request.intent.type];

@@ -12,7 +12,6 @@ import { assertProjectionScope } from "./projectionScope";
 import { inCurrentDeployment, projectionId } from "./deploymentBindings";
 import { eventDigest, eventIndex, readCanonicalBlock, readEventTransaction, validateEventCoordinates } from "./eventEvidence";
 import {IndexerSignals} from './operationalSignals';
-import {ResourceDeliveryService} from './resourceDeliveryService';
 
 export class IndexerProjection {
   constructor(private readonly projection: TransactionalStore, private readonly sideEffects = true, private readonly shadowRebuild = false) {}
@@ -299,9 +298,26 @@ export class IndexerProjection {
       }
       }finally{this.projecting=undefined;this.sideEffectTarget=undefined;}
     },cursor);
-    if (this.sideEffects) {
-      for (const orderId of releaseStagedOrders) ResourceDeliveryService.releaseStagedResourcesForOrder(orderId);
-      for (const campaignId of releaseStagedCampaigns) ResourceDeliveryService.releaseStagedResourcesForCampaign(campaignId);
+    if (this.sideEffects && (releaseStagedOrders.size > 0 || releaseStagedCampaigns.size > 0)) {
+      this.projection.transaction(() => {
+        const orderSet = new Set(releaseStagedOrders);
+        if (releaseStagedCampaigns.size > 0) {
+          for (const order of Object.values(this.projection.db.orders)) {
+            if (releaseStagedCampaigns.has(order.campaignId)) orderSet.add(order.id);
+          }
+        }
+        if (orderSet.size === 0) return;
+        for (const grant of Object.values(this.projection.db.resourceGrants)) {
+          if (orderSet.has(grant.orderId) && grant.state === 'STAGED') grant.state = 'CANCELLED';
+        }
+        for (const key of Object.values(this.projection.db.licenseInventory)) {
+          if (key.status === 'RESERVED' && key.orderId && orderSet.has(key.orderId)) {
+            key.status = 'AVAILABLE';
+            delete key.orderId;
+            delete key.operationId;
+          }
+        }
+      });
     }
   }
 

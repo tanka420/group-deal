@@ -14,12 +14,12 @@ export function OperatorWorkspaceNavigation({active,disputeCount,expanded,onTogg
  const groups:{heading:string;items:{id:OperatorSection;label:string;Icon:typeof Menu}[]}[]=[
   {heading:en?'Marketplace & Disputes':'Thị trường & Tranh chấp',items:[
    {id:'DEALS' as const,label:en?'Inspect deals':'Kiểm tra deal',Icon:LayoutDashboard},
-   {id:'VERIFICATIONS' as const,label:en?'Seller & distribution rights':'Xác minh người bán & Bản quyền',Icon:BadgeCheck},
+   {id:'VERIFICATIONS' as const,label:en?'Seller and distribution rights':'Xác minh người bán & Bản quyền',Icon:BadgeCheck},
    {id:'DISPUTES' as const,label:(en?'Dispute arbitration':'Trọng tài tranh chấp')+' ('+disputeCount+')',Icon:Scale},
    {id:'SUPPORT' as const,label:en?'Support tickets':'Ticket hỗ trợ',Icon:LifeBuoy},
   ]},
   {heading:en?'Operations & Chain':'Vận hành & Chuỗi',items:[
-   {id:'OPERATIONS' as const,label:en?'Operations health':'Giám sát vận hành',Icon:Wrench},
+   {id:'OPERATIONS' as const,label:en?'Operations':'Vận hành',Icon:Wrench},
    {id:'RECONCILIATION' as const,label:en?'Chain reconciliation':'Đối soát CSDL & Smart Contract',Icon:Activity},
    {id:'OUTBOX' as const,label:en?'Email outbox':'Hàng đợi email',Icon:Mail},
    {id:'LEGACY' as const,label:en?'Recovery data':'Dữ liệu phục hồi',Icon:ArchiveRestore},
@@ -30,8 +30,8 @@ export function OperatorWorkspaceNavigation({active,disputeCount,expanded,onTogg
    {id:'ACCESS' as const,label:en?'Admin account & access':'Tài khoản & quyền quản trị',Icon:KeyRound},
   ]},
   {heading:en?'System & Audit':'Hệ thống & Kiểm toán',items:[
-   {id:'LOGS' as const,label:en?'Audit logs':'Nhật ký kiểm toán',Icon:FileText},
    {id:'SETTINGS' as const,label:en?'Settings':'Cài đặt',Icon:Settings},
+   {id:'LOGS' as const,label:en?'Audit logs':'Nhật ký Kiểm toán',Icon:FileText},
   ]},
  ];
  const items=groups.flatMap(g=>g.items);

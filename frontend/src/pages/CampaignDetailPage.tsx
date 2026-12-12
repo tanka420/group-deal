@@ -407,7 +407,7 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
         </aside>
       </div>
 
-      {!blocked && <div className="deal-purchase-dock"><button type="button" className="btn btn-primary deal-mobile-join-cta" onClick={event=>openJoin(event.currentTarget)} disabled={isCommitting || !!blocked}><PriceDisplay amount={campaign.status==="FINALIZED"?campaign.finalClearingPrice||"":currentTier.price}/><span>{t("commitToBuy")}</span></button></div>}
+      <div className="deal-purchase-dock"><button type="button" className="btn btn-primary deal-mobile-join-cta" onClick={event=>openJoin(event.currentTarget)} disabled={isCommitting || !!blocked}><PriceDisplay amount={campaign.status==="FINALIZED"?campaign.finalClearingPrice||"":currentTier.price}/><span>{t("commitToBuy")}</span></button></div>
 
       {/* Pre-Tx Modal */}
       <PreTxModal

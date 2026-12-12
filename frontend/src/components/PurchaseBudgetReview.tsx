@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {ethers} from 'ethers';
 import {purchaseBudget,purchaseBudgetIsFresh,type PurchaseBudget} from '../services/checkout';
 import {useDealLanguage} from './DealPresentation';
-import {formatCompactNativeUsdc,formatExactNativeUsdc} from '../utils/formatGas';
+import {formatExactNativeUsdc} from '../utils/formatGas';
 type View={key:string;phase:'idle'|'loading'|'ready'|'unavailable';budget?:PurchaseBudget};
 export function usePurchaseBudgetReview(open:boolean,account:string|undefined,gross:bigint,key:string,enabled:boolean){
  const [state,setState]=useState<View>({key:'',phase:'idle'}),[version,setVersion]=useState(0);
@@ -17,7 +17,7 @@ export function usePurchaseBudgetReview(open:boolean,account:string|undefined,gr
  return {view:state.key===key?state:{key,phase:'loading' as const},refresh};
 }
 export function PurchaseBudgetReview({view,refresh,busy,now}:{view:View;refresh:()=>void;busy:boolean;now:number}){
- const {text}=useDealLanguage(),budget=view.phase==='ready'?view.budget:undefined,fresh=budget&&purchaseBudgetIsFresh(budget,now),format=formatCompactNativeUsdc;
+ const {text}=useDealLanguage(),budget=view.phase==='ready'?view.budget:undefined,fresh=budget&&purchaseBudgetIsFresh(budget,now),format=formatExactNativeUsdc;
  if(view.phase==='idle')return null;
  return <section className="purchase-budget" aria-label={text('Ngân sách mua trên Arc','Arc purchase budget')} aria-live="polite" aria-busy={view.phase==='loading'}>
   <h4>{text('Số dư và ngân sách USDC','USDC balance and budget')}</h4>

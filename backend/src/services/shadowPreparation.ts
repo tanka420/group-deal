@@ -120,7 +120,8 @@ const toolPaths=[
  "backend/src/domain/bridgeTransfer.ts",
  "backend/src/domain/bridgeReceipt.ts",
  "backend/src/domain/bridgeRequest.ts",
- "backend/src/domain/bridgeClosure.ts"
+ "backend/src/domain/bridgeClosure.ts",
+ "backend/src/domain/sellerIdentity.ts"
 ];
 export const shadowPreparationInputs=()=>toolPaths.map(file=>({path:file,sha256:sha(fs.readFileSync(path.join(root,file)))}));
 const inputs=shadowPreparationInputs;
