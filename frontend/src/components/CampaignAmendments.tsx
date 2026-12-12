@@ -6,6 +6,7 @@ import {ethers} from 'ethers';
 import {useAuth} from '../context/AuthContext';
 import {useDealLanguage} from './DealPresentation';
 import deployment from '../../../shared/contracts.json';
+import {dateTime} from '../utils/dateTime';
 type Amendment={id:string;timestamp:number;note:string;hash:string};
 const deploymentScope=deployment.chainId+':'+deployment.contracts.GroupDealHub.address.toLowerCase()+':'+((deployment as {protocolVersion?:number}).protocolVersion||1);
 function readHistory(v:unknown):Amendment[]|null {
@@ -13,7 +14,7 @@ function readHistory(v:unknown):Amendment[]|null {
  for(const a of v){if(!a||typeof a!=='object'||typeof a.id!=='string'||!/^[-A-Za-z0-9:_]{1,180}$/.test(a.id)||!Number.isSafeInteger(a.timestamp)||a.timestamp<0||a.timestamp>8640000000000000||typeof a.note!=='string'||!a.note||a.note.length>100000||typeof a.hash!=='string'||!/^0x[a-fA-F0-9]{64}$/.test(a.hash))return null;try{if(ethers.keccak256(ethers.toUtf8Bytes(a.note)).toLowerCase()!==a.hash.toLowerCase())return null;}catch{return null;}result.push({id:a.id,timestamp:a.timestamp,note:a.note,hash:a.hash});}return new Set(result.map(a=>a.id)).size===result.length?result:null;
 }
 export function CampaignAmendmentHistory({items}:{items:unknown}) {
- const {text,language}=useDealLanguage(),history=readHistory(items);return <section aria-label={text('Lịch sử ghi chú','Update history')}><h3>{text('Lịch sử ghi chú','Update history')}</h3><p className="muted">{text('Ghi chú bổ sung không thay đổi giá, điều khoản hoặc quyền đã mua.','Clarifications do not change prices, terms or purchased rights.')}</p>{!history?<p role="alert">{text('Chưa xác minh được lịch sử ghi chú.','Update history could not be verified.')}</p>:history.length===0?<p className="muted">{text('Chưa có ghi chú bổ sung.','No clarifications recorded.')}</p>:<ol>{[...history].reverse().map(a=><li key={a.id}><time dateTime={new Date(a.timestamp).toISOString()}>{new Date(a.timestamp).toLocaleString(language==='en'?'en-GB':'vi-VN')}</time><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{a.note}</p></li>)}</ol>}</section>;
+ const {text,language}=useDealLanguage(),history=readHistory(items);return <section aria-label={text('Lịch sử ghi chú','Update history')}><h3>{text('Lịch sử ghi chú','Update history')}</h3><p className="muted">{text('Ghi chú bổ sung không thay đổi giá, điều khoản hoặc quyền đã mua.','Clarifications do not change prices, terms or purchased rights.')}</p>{!history?<p role="alert">{text('Chưa xác minh được lịch sử ghi chú.','Update history could not be verified.')}</p>:history.length===0?<p className="muted">{text('Chưa có ghi chú bổ sung.','No clarifications recorded.')}</p>:<ol>{[...history].reverse().map(a=><li key={a.id}><time dateTime={new Date(a.timestamp).toISOString()}>{dateTime(a.timestamp,language)}</time><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{a.note}</p></li>)}</ol>}</section>;
 }
 type Pending={schema:1;actorId:string;campaignId:string;deploymentScope:string;key:string;note:string};
 function readPending(storageKey:string,actorId:string,campaignId:string):Pending|null|'UNVERIFIED' {

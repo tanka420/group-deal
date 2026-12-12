@@ -18,10 +18,12 @@ export type SignerPurpose=z.infer<typeof signerPurposeSchema>;
 const originalWitnessSchema=z.object({hash,nonce:counter,source:z.enum(['SIGNED_TRANSACTION','RPC_TRANSACTION']),observedAt:time}).strict();
 const completionSchema=z.object({hash,nonce:counter,blockNumber:quantity,blockHash:hash,finalizedBlock:z.object({number:quantity,hash}).strict(),receiptStatus:z.union([z.literal(0),z.literal(1)]),checkedAt:time,originalWitness:originalWitnessSchema.optional()}).strict();
 const expiredAuthorizationSchema=z.object({version:z.literal(1),protocolVersion:z.union([z.literal(1),z.literal(2)]),operationId:z.string().regex(/^op_[a-f0-9-]{36}$/),calldataHash:hash,campaignId:counter,campaignIdentity:hash,termsHash:hash,authorizationNonce:time,deadline:time,quoteBlockNumber:quantity,quoteBlockHash:hash,blockNumber:quantity,blockHash:hash,blockTimestamp:time,hubCodeHash:hash,finalizedBlock:z.object({number:quantity,hash}).strict(),checkedAt:time}).strict();
+const cancellationReleaseSchema=z.object({version:z.literal(1),purposeKind:z.enum(['HUB_OPERATION','WALLET_WRITE']),operationId:id,reason:z.enum(['USER_CANCELLED_UNSIGNED','CIRCLE_TERMINAL_NO_TXHASH']),checkedAt:time}).strict();
 export type SignerAuthorizationExpiryCompletion=z.infer<typeof expiredAuthorizationSchema>;
+export type SignerCancellationRelease=z.infer<typeof cancellationReleaseSchema>;
 export type SignerExpiryDeployment={chainId:number;hubAddress:string;bytecodeHash:string;deploymentBlock:number;protocolVersion:number};
 const expiryQuoteSchema=z.object({blockNumber:time,blockHash:hash,authorizationNonce:time,termsHash:hash});
-const schema=z.object({version:z.literal(1),id:z.string().regex(/^sr_[a-f0-9]{64}$/),accountId:id,chainId:chain,principal:address,purpose:signerPurposeSchema,bindingHash:hash,authRecoveryContext:z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),createdAt:time,revision:z.number().int().min(0).max(65),phase:z.enum(['ACTIVE','OBSERVED','RELEASED']),witnesses:z.array(originalWitnessSchema).min(1).max(64).optional(),completion:completionSchema.optional(),authorizationExpiryCompletion:expiredAuthorizationSchema.optional()}).strict();
+const schema=z.object({version:z.literal(1),id:z.string().regex(/^sr_[a-f0-9]{64}$/),accountId:id,chainId:chain,principal:address,purpose:signerPurposeSchema,bindingHash:hash,authRecoveryContext:z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),createdAt:time,revision:z.number().int().min(0).max(65),phase:z.enum(['ACTIVE','OBSERVED','RELEASED']),witnesses:z.array(originalWitnessSchema).min(1).max(64).optional(),completion:completionSchema.optional(),authorizationExpiryCompletion:expiredAuthorizationSchema.optional(),cancellationRelease:cancellationReleaseSchema.optional()}).strict();
 export type SignerReservation=z.infer<typeof schema>;export type SignerNonceCompletion=z.infer<typeof completionSchema>;
 export type SignerOwner={purpose:SignerPurpose;accountId:string;chainId:number;principal:string;bindingHash:string;phase:string;txHash?:string;hub?:{to:string;calldata:string;replacements:z.infer<typeof replacementSchema>[]};call?:{to:string;calldata:string;replacements:[]};wallet?:WalletFlowRecord;buy?:{resourceId:string;event:{campaignId:string;campaignIdentity:string;buyerPrincipal:string;quantity:string};quote:z.infer<typeof expiryQuoteSchema>;hasBroadcastEvidence:boolean};bridge?:BridgeTransferRecord};
 export type SignerState={target?:SignerOwner;entries:Array<{record:SignerReservation;owner?:SignerOwner}>;unreserved?:SignerOwner[]};
@@ -30,12 +32,14 @@ const purposeKey=(p:SignerPurpose)=>p.kind==='HUB_OPERATION'?[p.kind,p.operation
 export const signerReservationId=(owner:Pick<SignerOwner,'accountId'|'chainId'|'principal'|'purpose'|'bindingHash'>)=>'sr_'+ethers.id(JSON.stringify([owner.accountId,owner.chainId,owner.principal,purposeKey(owner.purpose),owner.bindingHash])).slice(2);
 export function readSignerReservation(input:unknown):SignerReservation {
  const p=schema.safeParse(input);if(!p.success)return fail('SIGNER_RESERVATION_INVALID',503);const r=p.data,w=r.witnesses??[],count=w.length;
- if(r.id!==signerReservationId(r)||new Set(w.map(v=>v.hash)).size!==count||w.some(v=>v.observedAt<r.createdAt)||new Set(w.map(v=>v.nonce)).size>1||count&&r.purpose.kind!=='HUB_OPERATION'||r.phase!=='RELEASED'&&(r.revision!==count||r.completion!==undefined||r.authorizationExpiryCompletion!==undefined)||r.phase==='OBSERVED'&&!count)return fail('SIGNER_RESERVATION_INVALID',503);
+ if(r.id!==signerReservationId(r)||new Set(w.map(v=>v.hash)).size!==count||w.some(v=>v.observedAt<r.createdAt)||new Set(w.map(v=>v.nonce)).size>1||count&&r.purpose.kind!=='HUB_OPERATION'||r.phase!=='RELEASED'&&(r.revision!==count||r.completion!==undefined||r.authorizationExpiryCompletion!==undefined||r.cancellationRelease!==undefined)||r.phase==='OBSERVED'&&!count)return fail('SIGNER_RESERVATION_INVALID',503);
  if(r.phase==='RELEASED'){
-  const c=r.completion,e=r.authorizationExpiryCompletion;
-  if(Boolean(c)===Boolean(e)||r.revision!==count+1)return fail('SIGNER_RESERVATION_INVALID',503);
+  const c=r.completion,e=r.authorizationExpiryCompletion,x=r.cancellationRelease;
+  const proofCount=Number(Boolean(c))+Number(Boolean(e))+Number(Boolean(x));
+  if(proofCount!==1||r.revision!==count+1)return fail('SIGNER_RESERVATION_INVALID',503);
   if(c&&(c.checkedAt<r.createdAt||BigInt(c.finalizedBlock.number)<BigInt(c.blockNumber)||w.some(v=>v.nonce!==c.nonce||v.observedAt>c.checkedAt)||c.originalWitness&&(r.purpose.kind!=='HUB_OPERATION'||c.originalWitness.nonce!==c.nonce||c.originalWitness.observedAt>c.checkedAt)))return fail('SIGNER_RESERVATION_INVALID',503);
   if(e&&(count!==0||r.purpose.kind!=='HUB_OPERATION'||e.operationId!==r.purpose.operationId||e.checkedAt<r.createdAt||e.blockTimestamp<=e.deadline||BigInt(e.blockNumber)<BigInt(e.quoteBlockNumber)||BigInt(e.finalizedBlock.number)<BigInt(e.blockNumber)))return fail('SIGNER_RESERVATION_INVALID',503);
+  if(x&&(count!==0||r.purpose.kind!==x.purposeKind||x.operationId!==(r.purpose.kind==='HUB_OPERATION'?r.purpose.operationId:r.purpose.kind==='WALLET_WRITE'?r.purpose.operationId:'')||x.checkedAt<r.createdAt))return fail('SIGNER_RESERVATION_INVALID',503);
  }
  return r;
 }
@@ -122,12 +126,19 @@ function configuredExpiryDeployment():SignerExpiryDeployment {
 const expiryAbi=new ethers.Interface([...HUB_ABI,'function protocolVersion() view returns(uint256)']);
 const expiryBuyTypes={BuyAuthorization:[{name:'chainId',type:'uint256'},{name:'hubContract',type:'address'},{name:'campaignId',type:'uint256'},{name:'termsHash',type:'bytes32'},{name:'campaignIdentity',type:'bytes32'},{name:'buyerWallet',type:'address'},{name:'nonce',type:'uint256'},{name:'maxQuantity',type:'uint256'},{name:'deadline',type:'uint256'}]};
 /** Retire only an expired BUY's monetary capability. This is not proof that an EVM nonce was consumed or that no signed transaction exists. */
-async function authorizationExpiryCompletion(entry:SignerState['entries'][number],read:ServerBridgeRead,policy?:SignerExpiryDeployment):Promise<SignerAuthorizationExpiryCompletion>{
+async function authorizationExpiryCompletion(entry:SignerState['entries'][number],read:ServerBridgeRead,policy?:SignerExpiryDeployment,allowDroppedTx=false):Promise<SignerAuthorizationExpiryCompletion>{
  const r=readSignerReservation(entry.record),o=entry.owner,q=o?.buy?.quote;
- if(!o?.hub||!q||o.phase!=='EXPIRED'||o.txHash||r.witnesses?.length||o.buy!.hasBroadcastEvidence||o.bindingHash!==r.bindingHash||o.accountId!==r.accountId||o.chainId!==r.chainId||o.principal!==r.principal||o.purpose.kind!=='HUB_OPERATION')return fail();
+ if(!o?.hub||!q||o.phase!=='EXPIRED'||(!allowDroppedTx&&(o.txHash||o.buy!.hasBroadcastEvidence))||r.witnesses?.length||o.bindingHash!==r.bindingHash||o.accountId!==r.accountId||o.chainId!==r.chainId||o.principal!==r.principal||o.purpose.kind!=='HUB_OPERATION')return fail();
  const p=policy??configuredExpiryDeployment();if(p.chainId!==5042002||![1,2].includes(p.protocolVersion)||o.chainId!==p.chainId||!same(o.hub.to,p.hubAddress)||!hash.safeParse(p.bytecodeHash).success||!Number.isSafeInteger(p.deploymentBlock)||q.blockNumber<p.deploymentBlock)return fail('SIGNER_EXPIRY_DEPLOYMENT_UNVERIFIED',503);
  let proofStage='DECODE';
  try{
+  if(allowDroppedTx&&o.txHash){
+   proofStage='DROPPED_TX_READ';
+   const chain=chainNames[r.chainId];
+   const [droppedTx,droppedReceipt]=await Promise.all([read<any>(chain,'eth_getTransactionByHash',[o.txHash]),read<any>(chain,'eth_getTransactionReceipt',[o.txHash])]);
+   if(droppedTx||droppedReceipt)return fail('SIGNER_RECEIPT_PENDING');
+   proofStage='DECODE';
+  }
   const c=expiryAbi.parseTransaction({data:o.hub.calldata});if(c?.name!=='commitToBuy'||expiryAbi.encodeFunctionData(c.name,Array.from(c.args)).toLowerCase()!==o.hub.calldata||c.args.campaignId<=0n||c.args.quantity<=0n||c.args.maxAuthQuantity<c.args.quantity||c.args.authDeadline<0n||!Number.isSafeInteger(Number(c.args.authDeadline))||String(c.args.campaignId)!==o.buy!.event.campaignId||String(c.args.quantity)!==o.buy!.event.quantity||!same(c.args.campaignIdentity,o.buy!.event.campaignIdentity)||!same(o.buy!.event.buyerPrincipal,o.principal))return fail('SIGNER_AUTHORIZATION_INVALID');
   const chain=chainNames[r.chainId],originTag=ethers.toQuantity(q.blockNumber),saved=r.authorizationExpiryCompletion;
   proofStage='FINALITY_READ';const [chainId,head]=await Promise.all([read<string>(chain,'eth_chainId',[]),read<any>(chain,'eth_getBlockByNumber',['finalized',false])]);
@@ -150,9 +161,21 @@ async function authorizationExpiryCompletion(entry:SignerState['entries'][number
   return proof;
  }catch(e){if(e instanceof SignerReservationError)throw e;return fail('SIGNER_EXPIRY_'+proofStage+'_UNAVAILABLE',503)}
 }
-async function completionFields(entry:SignerState['entries'][number],read:ServerBridgeRead,policy?:SignerExpiryDeployment):Promise<Pick<SignerReservation,'completion'|'authorizationExpiryCompletion'>>{
- if(entry.record.authorizationExpiryCompletion||!entry.owner?.txHash&&entry.owner?.buy&&entry.owner.phase==='EXPIRED')return{authorizationExpiryCompletion:await authorizationExpiryCompletion(entry,read,policy)};
+async function completionFields(entry:SignerState['entries'][number],read:ServerBridgeRead,policy?:SignerExpiryDeployment):Promise<Pick<SignerReservation,'completion'|'authorizationExpiryCompletion'|'cancellationRelease'>>{
+ if(entry.record.cancellationRelease)return{cancellationRelease:entry.record.cancellationRelease};
+ if(entry.record.authorizationExpiryCompletion||entry.owner?.buy&&entry.owner.phase==='EXPIRED'&&(!entry.owner.txHash||!entry.record.witnesses?.length))return{authorizationExpiryCompletion:await authorizationExpiryCompletion(entry,read,policy,Boolean(entry.owner?.txHash))};
  return{completion:await nonceCompletion(entry,read)};
+}
+export function prepareSignerCancellation(state:SignerState,id:string,reason:'USER_CANCELLED_UNSIGNED'|'CIRCLE_TERMINAL_NO_TXHASH'='USER_CANCELLED_UNSIGNED'):PreparedSignerMutation{
+ const readAt=Date.now(),entry=state.entries.find(e=>e.record.id===id);
+ if(!entry)return fail('SIGNER_RESERVATION_NOT_FOUND',404);
+ if(entry.record.phase==='RELEASED')return sealed(state,[],entry.record,false,readAt);
+ const owner=entry.owner;
+ if(entry.record.phase!=='ACTIVE'||entry.record.witnesses?.length||owner?.txHash||owner?.buy?.hasBroadcastEvidence)return fail('SIGNER_RESERVATION_UNRESOLVED');
+ if(entry.record.purpose.kind==='BRIDGE_WRITE')return fail('SIGNER_RESERVATION_UNRESOLVED');
+ const cancellationRelease:SignerCancellationRelease={version:1,purposeKind:entry.record.purpose.kind,operationId:entry.record.purpose.operationId,reason,checkedAt:Math.max(readAt,entry.record.createdAt)};
+ const record=readSignerReservation({...entry.record,phase:'RELEASED',revision:entry.record.revision+1,cancellationRelease});
+ return sealed(state,[record],record,false,readAt);
 }
 export async function prepareSignerAcquisition(state:SignerState,context:string|undefined,read:ServerBridgeRead,forReady=false,expiryDeployment?:SignerExpiryDeployment):Promise<PreparedSignerMutation>{
  const readAt=Date.now(),owner=state.target;if(!owner)return fail('SIGNER_OWNER_UNAVAILABLE',404);const existing=state.entries.find(e=>e.record.id===signerReservationId(owner));if(existing){if(existing.record.authRecoveryContext!==context)return fail('SIGNER_RESERVATION_FORBIDDEN',403);if(!forReady)return sealed(state,[],existing.record,false,readAt);if(existing.record.phase!=='ACTIVE')return fail()}

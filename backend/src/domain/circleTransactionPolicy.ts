@@ -5,12 +5,15 @@ import {CircleAuthError} from './circleAuthentication';
 import {circleWalletInput} from './circleWalletAuthority';
 import type {DatabaseSchema} from '../db/store';
 export type CircleTransactionGraph=Pick<DatabaseSchema,'users'|'campaigns'|'orders'|'operations'>;
-const MAX_APPROVAL_BASE_UNITS=BigInt(process.env.CIRCLE_MAX_APPROVAL_BASE_UNITS||'1000000000');
+export const CIRCLE_MAX_APPROVAL_BASE_UNITS=BigInt(process.env.CIRCLE_MAX_APPROVAL_BASE_UNITS||'100000000000');
+const MAX_APPROVAL_BASE_UNITS=CIRCLE_MAX_APPROVAL_BASE_UNITS;
 const id=z.string().min(1).max(128).regex(/^[^\s\u0000-\u001f\u007f]+$/).refine(v=>!['constructor','prototype','__proto__'].includes(v)),uint=z.string().max(78).regex(/^(?:0|[1-9]\d*)$/).refine(v=>BigInt(v)<(1n<<256n)),positive=uint.refine(v=>v!=='0'),hash=z.string().regex(/^0x[a-fA-F0-9]{64}$/);
 const intent=z.discriminatedUnion('type',[
  z.object({type:z.literal('USDC_APPROVE'),amount:positive}).strict(),z.object({type:z.literal('CREATE_CAMPAIGN'),draftId:id}).strict(),z.object({type:z.literal('COMMIT_BUY'),campaignId:positive,quantity:positive}).strict(),z.object({type:z.literal('RECORD_DELIVERY'),orderId:id,proofHash:hash}).strict(),
  ...(['CLAIM_BUYER','CLAIM_SELLER'] as const).map(type=>z.object({type:z.literal(type),campaignId:positive,orderIds:z.array(positive).min(1).max(50).refine(v=>new Set(v).size===v.length)}).strict()),
- ...(['CONFIRM_RECEIPT','OPEN_DISPUTE','CLAIM_DELIVERY_BREACH','SETTLE_UNDISPUTED'] as const).map(type=>z.object({type:z.literal(type),campaignId:positive,orderId:positive}).strict()),z.object({type:z.literal('RESOLVE_DISPUTE'),campaignId:positive,orderId:positive,buyerShare:uint,sellerShare:uint}).strict()
+ ...(['CONFIRM_RECEIPT','OPEN_DISPUTE','CLAIM_DELIVERY_BREACH','SETTLE_UNDISPUTED'] as const).map(type=>z.object({type:z.literal(type),campaignId:positive,orderId:positive}).strict()),
+ ...(['FINALIZE_CAMPAIGN','CANCEL_DRAFT_CAMPAIGN'] as const).map(type=>z.object({type:z.literal(type),campaignId:positive}).strict()),
+ z.object({type:z.literal('RESOLVE_DISPUTE'),campaignId:positive,orderId:positive,buyerShare:uint,sellerShare:uint}).strict()
 ]);
 const feeDecimal=z.string().min(1).max(128).regex(/^(?:0|[1-9]\d*)(?:\.\d+)?$/).refine(v=>v.split('.')[0].length<=78&&/^\d+$/.test(v.split('.')[0])&&BigInt(v.split('.')[0])<(1n<<256n));
 const feeGasLimit=z.string().max(78).regex(/^[1-9]\d*$/).refine(v=>v.length<=78&&/^[1-9]\d*$/.test(v)&&BigInt(v)<(1n<<256n));
@@ -49,6 +52,8 @@ const hubInterface = new ethers.Interface([
   "function claimDeliveryBreach(uint256 campaignId, uint256 orderId) external",
   "function settleUndisputedOrder(uint256 campaignId, uint256 orderId) external",
   "function resolveDispute(uint256 campaignId, uint256 orderId, uint256 buyerShare, uint256 sellerShare) external",
+  "function finalizeCampaign(uint256 campaignId) external",
+  "function cancelDraftCampaign(uint256 campaignId) external",
 ]);
 
 export type CircleTransactionIntent =
@@ -62,6 +67,8 @@ export type CircleTransactionIntent =
   | { type: "OPEN_DISPUTE"; campaignId: string; orderId: string }
   | { type: "CLAIM_DELIVERY_BREACH"; campaignId: string; orderId: string }
   | { type: "SETTLE_UNDISPUTED"; campaignId: string; orderId: string }
+  | { type: "FINALIZE_CAMPAIGN"; campaignId: string }
+  | { type: "CANCEL_DRAFT_CAMPAIGN"; campaignId: string }
   | {
       type: "RESOLVE_DISPUTE";
       campaignId: string;
@@ -106,7 +113,7 @@ export function validateCirclePolicy(
     if (!parsed) throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,"Unsupported GroupDeal calldata");
     if(hubInterface.encodeFunctionData(parsed.fragment,parsed.args).toLowerCase()!==callData.toLowerCase())throw new CircleAuthError('CIRCLE_TRANSACTION_NONCANONICAL');
     if(userId){
-      const action={CREATE_CAMPAIGN:'PUBLISH',COMMIT_BUY:'BUY',RECORD_DELIVERY:'DELIVER',CLAIM_BUYER:'BUYER_CLAIM',CLAIM_SELLER:'SELLER_CLAIM',CONFIRM_RECEIPT:'CONFIRM',OPEN_DISPUTE:'DISPUTE',CLAIM_DELIVERY_BREACH:'BREACH',SETTLE_UNDISPUTED:'SETTLE',RESOLVE_DISPUTE:'RESOLVE'}[intent.type],circle=state!.users[userId]?.circleWallet?.address;
+      const action={CREATE_CAMPAIGN:'PUBLISH',COMMIT_BUY:'BUY',RECORD_DELIVERY:'DELIVER',CLAIM_BUYER:'BUYER_CLAIM',CLAIM_SELLER:'SELLER_CLAIM',CONFIRM_RECEIPT:'CONFIRM',OPEN_DISPUTE:'DISPUTE',CLAIM_DELIVERY_BREACH:'BREACH',SETTLE_UNDISPUTED:'SETTLE',RESOLVE_DISPUTE:'RESOLVE',FINALIZE_CAMPAIGN:'FINALIZE',CANCEL_DRAFT_CAMPAIGN:'CANCEL_DRAFT'}[intent.type],circle=state!.users[userId]?.circleWallet?.address;
       const operations=Object.values(state!.operations).filter(o=>o.userId===userId&&o.action===action&&o.chainId===config.arcChainId&&o.hubAddress.toLowerCase()===hub&&o.calldata.toLowerCase()===callData.toLowerCase()&&o.principal===circle?.toLowerCase()&&o.expectedFunction===parsed.name&&['AWAITING_SIGNATURE','SUBMITTED','UNKNOWN','RECEIPT_VERIFIED'].includes(o.phase));
       if(operations.length!==1||intent.type==='CREATE_CAMPAIGN'&&operations[0].resourceId!==intent.draftId||intent.type==='RECORD_DELIVERY'&&operations[0].resourceId!==intent.orderId)throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,'Action requires the exact owned, reserved operation before a Circle challenge');
     }
@@ -245,6 +252,37 @@ export function validateCirclePolicy(
           if (intent.type !== "SETTLE_UNDISPUTED" && (order.buyerAccountId !== userId||order.buyerPrincipal?.toLowerCase()!==state!.users[userId]?.circleWallet?.address.toLowerCase())) {
             throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,"Order action is not owned by this buyer account");
           }
+        }
+        break;
+      }
+      case "FINALIZE_CAMPAIGN": {
+        if (
+          parsed.name !== "finalizeCampaign" ||
+          BigInt(parsed.args.campaignId).toString() !== BigInt(intent.campaignId).toString()
+        ) {
+          throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,"Finalize calldata does not match the declared campaign intent");
+        }
+        if (userId) {
+          const campaign = Object.values(state!.campaigns).find(c => String(c.onchainCampaignId) === BigInt(intent.campaignId).toString() && c.chainId === config.arcChainId && c.hubAddress?.toLowerCase() === hub);
+          if (!campaign) throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,"Finalize references an unknown campaign");
+        }
+        break;
+      }
+      case "CANCEL_DRAFT_CAMPAIGN": {
+        if (!userId) throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,"Authenticated seller is required to cancel a campaign");
+        if (
+          parsed.name !== "cancelDraftCampaign" ||
+          BigInt(parsed.args.campaignId).toString() !== BigInt(intent.campaignId).toString()
+        ) {
+          throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,"Cancel calldata does not match the declared campaign intent");
+        }
+        const campaign = Object.values(state!.campaigns).find(c => String(c.onchainCampaignId) === BigInt(intent.campaignId).toString() && c.chainId === config.arcChainId && c.hubAddress?.toLowerCase() === hub);
+        if (!campaign || campaign.sellerId !== userId) {
+          throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,"Cancel campaign intent is not owned by this seller");
+        }
+        const circleAddress = state!.users[userId]?.circleWallet?.address;
+        if (!circleAddress || circleAddress.toLowerCase() !== campaign.sellerPayoutWallet.toLowerCase()) {
+          throw new CircleAuthError('CIRCLE_TRANSACTION_POLICY_REJECTED',403,"Cancel campaign must be signed by the campaign payout wallet");
         }
         break;
       }

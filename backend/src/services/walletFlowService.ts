@@ -11,7 +11,7 @@ import {walletSwapService,WalletSwapService} from './walletSwapService';
 import {WalletFlowError,readWalletIntent,walletSendCall,walletErc20,type WalletIntent,type WalletCall} from '../domain/walletQuote';
 import {createWalletFlow,readWalletFlow,walletFlowId,walletFlowBinding,canReviewWalletCircleFee,type WalletFlowRecord,type PreparedWalletQuote,type WalletFeeBudget} from '../domain/walletFlow';
 import {ARC_WALLET_TOKENS,ARC_SWAP_ADAPTER,arcWalletToken,parseWalletAmount,type ArcWalletToken} from '../../../shared/arcWallet.mjs';
-import {prepareSignerAcquisition,prepareSignerRelease,readSignerReservation,signerReservationId} from '../domain/signerReservation';
+import {prepareSignerAcquisition,prepareSignerCancellation,prepareSignerRelease,readSignerReservation,signerReservationId} from '../domain/signerReservation';
 import {assertWalletTransaction,verifyWalletReceipt} from '../domain/walletReceipt';
 import {readServerBridgeRpc} from './bridgeReadRpc';
 import type {ServerBridgeRead} from '../domain/bridgeReceipt';
@@ -164,6 +164,25 @@ export class WalletFlowService{
   if(!completion||completion.hash!==receipt.hash||completion.nonce!==step.nonce||BigInt(completion.blockNumber).toString()!==receipt.blockNumber||completion.blockHash!==receipt.blockHash||completion.receiptStatus!==receipt.receiptStatus)throw new WalletFlowError('WALLET_RECEIPT_CHANGED');
   const again=await verifyWalletReceipt(record,step.index,this.signerRead);if(JSON.stringify(again)!==JSON.stringify(receipt))throw new WalletFlowError('WALLET_RECEIPT_CHANGED');
   return this.mutate(proof,{id,writeId:stepId},state=>{const user=this.access(proof,state,true),current=readWalletFlow(state.record,encryptionKey),old=current.steps[step.index];if(current.principal!==user.activeWallet?.toLowerCase())throw new WalletFlowError('WALLET_SCOPE_CHANGED');if(current.revision!==record.revision||old.txHash!==receipt.hash||old.nonce!==receipt.nonce)throw new WalletFlowError('WALLET_REVISION_CHANGED');const next=structuredClone(current),now=Date.now();Object.assign(next.steps[step.index],{state:receipt.receiptStatus===1?'CONFIRMED':'REVERTED',confirmedAt:now,blockNumber:receipt.blockNumber,blockHash:receipt.blockHash,...(receipt.networkFee!==undefined?{networkFee:receipt.networkFee}:{}),...(receipt.receivedAmount!==undefined?{receivedAmount:receipt.receivedAmount}:{})});next.revision++;next.updatedAt=now;readWalletFlow(next,encryptionKey);return{result:walletFlowDto(next),record:next,signerPlan:plan,audit:{action:receipt.receiptStatus===1?'WALLET_CONFIRMED':'WALLET_REVERTED',details:{operationId:id,stepId,txHash:receipt.hash,blockNumber:receipt.blockNumber,blockHash:receipt.blockHash}}};});
+ }
+ async cancelUnsigned(proof:SessionProof,id:string,stepId:string,raw:unknown={}){
+  const parsed=z.object({revision:z.number().int().nonnegative().safe().optional()}).strict().safeParse(raw??{});if(!parsed.success)throw new WalletFlowError('WALLET_REQUEST_INVALID',400);
+  const initial=this.signingFrame(proof,id,stepId,'RECOVER'),{record,step,signer}=initial;
+  if(step.state==='CANCELLED')return walletFlowDto(record);
+  if(step.state!=='SIGNING'||step.txHash)throw new WalletFlowError('WALLET_CANCEL_UNAVAILABLE',409);
+  if(parsed.data.revision!==undefined&&record.revision!==parsed.data.revision)throw new WalletFlowError('WALLET_REVISION_CHANGED',409);
+  const owner=signer.target;if(!owner)throw new WalletFlowError('WALLET_SIGNER_PROOF_REQUIRED',409);
+  const signerPlan=prepareSignerCancellation(signer,signerReservationId(owner),'USER_CANCELLED_UNSIGNED');
+  return this.mutate(proof,{id,writeId:stepId},state=>{
+   const user=this.access(proof,state,true),current=readWalletFlow(state.record,encryptionKey),old=current.steps[step.index];
+   if(current.principal!==user.activeWallet?.toLowerCase())throw new WalletFlowError('WALLET_SCOPE_CHANGED',409);
+   if(old.state==='CANCELLED')return{result:walletFlowDto(current)};
+   if(current.revision!==record.revision||old.state!=='SIGNING'||old.txHash||old.nonce!==step.nonce)throw new WalletFlowError('WALLET_REVISION_CHANGED',409);
+   const next=structuredClone(current),now=Date.now();
+   Object.assign(next.steps[step.index],{state:'CANCELLED' as const});
+   next.revision++;next.updatedAt=now;readWalletFlow(next,encryptionKey);
+   return{result:walletFlowDto(next),record:next,signerPlan,audit:{action:'WALLET_STEP_CANCELLED_UNSIGNED',details:{operationId:id,stepId,nonce:step.nonce}}};
+  });
  }
  async balances(proof:SessionProof){
   const principal=this.mutate(proof,{},state=>({result:this.access(proof,state,true).activeWallet!.toLowerCase()}));

@@ -179,7 +179,7 @@ export const SellerDashboard: React.FC = () => {
       {activeTab==='REVENUE'&&<p className="notice seller-section-note">{text('Tiền buyer cam kết khác khoản được phân bổ cho seller. Chỉ rút phần còn lại đã xác minh; ví nhận của đơn cũ được giữ nguyên.','Buyer commitments are separate from seller allocations. Claim only the verified remainder; existing order payout wallets are retained.')}</p>}
       {activeTab==='DISPUTES'&&<p className="notice seller-section-note">{text('Trao đổi theo đơn để cung cấp thông tin; seller không tự quyết định kết quả phân xử hoặc hoàn tiền.','Use the order conversation to provide information; sellers do not decide arbitration or refunds.')}</p>}
       {/* Tab Content: CAMPAIGNS */}
-      {dataReady&&activeTab==='CAMPAIGNS'&&<SellerCampaignTable campaigns={shownCampaigns} total={pagination.total??shownCampaigns.length} sort={campaignSort} onSort={sort=>{setCampaignSort(sort);pager.reset();}} onOpenDraft={openDraft} onCreate={()=>{setInitialDraftId(undefined);setActiveTab('CREATE');}}/>}
+      {dataReady&&activeTab==='CAMPAIGNS'&&<SellerCampaignTable campaigns={shownCampaigns} total={pagination.total??shownCampaigns.length} sort={campaignSort} onSort={sort=>{setCampaignSort(sort);pager.reset();}} onOpenDraft={openDraft} onCreate={()=>{setInitialDraftId(undefined);setActiveTab('CREATE');}} onRefresh={fetchSellerData}/>}
 
       {/* Tab Content: FULFILLMENT */}
       {dataReady && orderView && (

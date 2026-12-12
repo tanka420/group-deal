@@ -9,6 +9,7 @@ import { useWeb3 } from "../context/Web3Context";
 import { PreTxModal } from "../components/PreTxModal";
 import { TxTrackerModal, TxStep } from "../components/TxTrackerModal";
 import { ShareModal } from "../components/ShareModal";
+import { CampaignLifecycleAction } from "../components/CampaignLifecycleAction";
 import {CampaignAmendmentHistory} from "../components/CampaignAmendments";
 import { FundingModal } from "../components/FundingModal";
 import { CheckoutIntent, checkoutKey, paymentLockKey, withCheckoutLock, purchaseBudget, assertPurchaseBudget, verifyArcCommitment, waitForIndexedOrder } from "../services/checkout";
@@ -41,7 +42,7 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
   const [now, setNow] = useState(() => Math.floor(Date.now()/1000));
   useEffect(() => { const timer = window.setInterval(() => setNow(Math.floor(Date.now()/1000)), 15000); return () => window.clearInterval(timer); }, []);
   const { user, token, circleCredentials, getSessionEpoch } = useAuth();
-  const { account, hubAddress, walletMode, commitToBuyOnchain, preflightPreparedOperation } = useWeb3();
+  const { account, hubAddress, walletMode, commitToBuyOnchain, preflightPreparedOperation, recoverCircleOperation } = useWeb3();
 
   const [campaign, setCampaign] = useState<any>(null);
   const [seller, setSeller] = useState<any>(null);
@@ -163,7 +164,20 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
         };
         if(current.phase==="EXPIRED"){releaseExpired(current);return;}
         if(current.phase==="SUPERSEDED")throw new UiError(uiMessage("Nonce của intent cũ đã được giao dịch khác sử dụng trên chain. Kiểm tra lịch sử trước khi mua lại.", "Another onchain transaction used the old intent's nonce. Check history before buying again."));
-        const hash=current?.txHash||intent.txHash||(user?localBroadcast(user.id,intent.operationId):undefined);
+        let hash=current?.txHash||intent.txHash||(user?localBroadcast(user.id,intent.operationId):undefined);
+        if(!hash&&current?.phase!=="PROJECTED"&&walletMode==="CIRCLE_EMBEDDED"&&circleCredentials){
+          try{
+            const circleStatus=await recoverCircleOperation(current);
+            const recoveredHash=circleStatus.transaction?.txHash;
+            if(recoveredHash){
+              hash=recoveredHash;
+              localStorage.setItem(key,JSON.stringify({...intent,phase:"BUY_BROADCAST",txHash:recoveredHash}));
+              if(user)broadcastCheckpoint(user.id,current,recoveredHash);
+              await operationRequest(token,`/api/transactions/${intent.operationId}/submit`,{txHash:recoveredHash});
+              await observeBroadcast(token,intent.operationId,recoveredHash);
+            }
+          }catch{/* If Circle has no receipt or txHash, fall through to expiry check. */}
+        }
         if(!hash&&current?.phase!=="PROJECTED"){
           const expired=await operationRequest<{operation:TransactionOperation}>(token,`/api/transactions/${intent.operationId}/expire`,{});releaseExpired(expired.operation);return;
         }
@@ -382,6 +396,9 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
           <PriceTierRail tiers={campaign.tiers} current={campaign.currentUnlockedTier} metric={campaign.metric} count={currentMetric} canUnlock={purchaseIssue(campaign,now)===null} finalized={campaign.status==="FINALIZED"}/>
           {blocked && <p className="notice notice-warning" role="status">{blocked}</p>}
           <button ref={purchaseTrigger} className="btn btn-primary btn-lg deal-join-cta" onClick={event=>openJoin(event.currentTarget)} disabled={isCommitting || !!blocked}>{t("commitToBuy")}</button>
+          {campaign.onchainCampaignId && ["PUBLISHED", "ACTIVE"].includes(campaign.status) && campaign.endTime <= now && (
+            <CampaignLifecycleAction campaignId={campaign.id} action="FINALIZE" onCompleted={() => void fetchCampaign()} />
+          )}
           {blocked && <button className="btn btn-secondary" onClick={onGoToOrders}>{text("Xem đơn đã mua", "View existing orders")}</button>}
           <div className="deal-info"><p>{text("Giá nhóm thấp hơn có thể tạo rebate khi finalize. Buyer chủ động claim phần đã phân bổ; không tự động chuyển về ví.", "A lower group price can create a rebate at finalization. Buyers claim allocated funds; they are not automatically transferred.")}</p></div>
           <dl className="summary-list"><dt>{text("Giới hạn mỗi account", "Limit per account")}</dt><dd>{campaign.maxPerAccount} {text("đơn vị", "units")}</dd><dt>{text("Fee nền tảng", "Platform fee")}</dt><dd>{campaign.platformFeeBps === 0 ? "0 USDC" : text("Kiểm tra điều khoản", "Verify terms")}</dd></dl>

@@ -7,6 +7,7 @@ export type CircleIntent =
  | {type:'COMMIT_BUY';campaignId:string;quantity:string} | {type:'RECORD_DELIVERY';orderId:string;proofHash:string}
  | {type:'CLAIM_BUYER'|'CLAIM_SELLER';campaignId:string;orderIds:string[]}
  | {type:'CONFIRM_RECEIPT'|'OPEN_DISPUTE'|'CLAIM_DELIVERY_BREACH'|'SETTLE_UNDISPUTED';campaignId:string;orderId:string}
+ | {type:'FINALIZE_CAMPAIGN'|'CANCEL_DRAFT_CAMPAIGN';campaignId:string}
  | {type:'RESOLVE_DISPUTE';campaignId:string;orderId:string;buyerShare:string;sellerShare:string};
 export type CircleFeeInput={id:string;account:string;walletId:string;token:string;userToken:string;contractAddress:string;callData:string;intent:CircleIntent;grossUsdc:bigint};
 export type CircleFeeRequest=CircleFeeInput&{assertCurrent:()=>void};

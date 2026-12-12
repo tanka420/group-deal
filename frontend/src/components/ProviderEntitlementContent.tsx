@@ -1,4 +1,5 @@
 import {useDealLanguage} from './DealPresentation';
+import {dateTime} from '../utils/dateTime';
 export function ProviderEntitlementContent({content,orderId,buyerPrincipal,quantity}:{content:string;orderId:string;buyerPrincipal?:string;quantity:number}){
  const {text,language}=useDealLanguage();let value:any;try{value=JSON.parse(content);}catch{return <>{content}</>;}
  if(value?.method!=='WEBHOOK')return <>{content}</>;
@@ -6,7 +7,7 @@ export function ProviderEntitlementContent({content,orderId,buyerPrincipal,quant
  catch{return <p role="alert">{text('Thông tin provider chưa khớp đơn. Liên hệ hỗ trợ của đơn để kiểm tra.','Provider access does not match this order. Contact order support.')}</p>;}
  const expired=value.expiresAt<=Date.now();
  return <div><p>{text('Gói từ provider: ','Provider package: ')}{url.hostname} · {quantity} seat · {(value.byteLength/1024).toFixed(1)} KiB</p>
-  <p>{text('Hạn tải: ','Download until: ')}{new Date(value.expiresAt).toLocaleString(language==='en'?'en-GB':'vi-VN')}</p>
+  <p>{text('Hạn tải: ','Download until: ')}{dateTime(value.expiresAt,language)}</p>
   {expired?<p role="status">{text('Đường dẫn tải đã hết hạn. Liên hệ hỗ trợ của đơn.','The download link expired. Contact order support.')}</p>:<a className="btn btn-primary" href={url.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{text('Tải ZIP từ provider','Download ZIP from provider')}</a>}
   <p className="muted">{text('Đường dẫn riêng cho đơn này; giữ riêng tư. Bản đã tải chạy offline theo license.','This order has a private download link; keep it private. Downloaded files run offline under the license.')}</p>
  </div>;

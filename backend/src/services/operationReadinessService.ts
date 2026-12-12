@@ -15,6 +15,7 @@ import {ProductService} from './productService';
 import {ResourceDeliveryService} from './resourceDeliveryService';
 import {ProviderDeliveryService} from './providerDeliveryService';
 import {campaignCalldata} from './campaignBindingService';
+import {CIRCLE_MAX_APPROVAL_BASE_UNITS} from '../domain/circleTransactionPolicy';
 export {OperationReadinessError} from '../domain/operationReadiness';
 type State=ReturnType<typeof store.readOperationReadinessState>;
 export class OperationReadinessService{
@@ -31,7 +32,19 @@ export class OperationReadinessService{
   }else if(operation.action==='DELIVER'){
     const order=graph.orders[operation.resourceId],campaign=order&&graph.campaigns[order.campaignId];if(!order||!campaign||order.deliveryStatus!=='PENDING'||campaign.status!=='FINALIZED')throw new OperationReadinessError('OPERATION_CONTEXT_CHANGED');patch.deliveryQuote=await DeliveryRetryService.validateReady(actor,id,graph);
   }else if(['BUYER_CLAIM','SELLER_CLAIM'].includes(operation.action))patch.financialQuote=await ClaimOperationService.validateReady(actor,operation,graph);
-  else if(operation.action==='BUY')patch.purchaseQuote=await BuyOperationService.validateReady(actor,operation,graph,fresh);
+  else if(operation.action==='BUY'){
+    patch.purchaseQuote=await BuyOperationService.validateReady(actor,operation,graph,fresh);
+    const activeUser=graph.users[actor];
+    if(activeUser?.circleWallet&&activeUser.circleWallet.address.toLowerCase()===operation.principal.toLowerCase()&&BigInt(patch.purchaseQuote.commitmentAmount)>CIRCLE_MAX_APPROVAL_BASE_UNITS)throw new OperationReadinessError('CIRCLE_APPROVAL_LIMIT_EXCEEDED',409);
+  }
+  else if(operation.action==='FINALIZE'){
+    const campaign=graph.campaigns[operation.resourceId];
+    if(!campaign||!['PUBLISHED','ACTIVE'].includes(campaign.status)||!campaign.onchainCampaignId||campaign.endTime>Math.floor(Date.now()/1000))throw new OperationReadinessError('OPERATION_CONTEXT_CHANGED');
+  }
+  else if(operation.action==='CANCEL_DRAFT'){
+    const campaign=graph.campaigns[operation.resourceId];
+    if(!campaign||campaign.sellerId!==actor||!graph.users[actor]?.roles.includes('seller')||campaign.status!=='PUBLISHED'||!campaign.onchainCampaignId||campaign.totalBuyerCount>0||campaign.totalUnitsCommitted>0||campaign.sellerPayoutWallet.toLowerCase()!==operation.principal.toLowerCase())throw new OperationReadinessError('OPERATION_CONTEXT_CHANGED');
+  }
   else if(isOrderAction(operation.action))patch.orderQuote=await OrderActionService.validateReady(actor,operation,graph);
   else throw new OperationReadinessError('OPERATION_ACTION_UNAVAILABLE');
   fresh();const signerState=store.readOperationReadinessState(selection);this.authority(signerState,actor,proof);if(!signerState.signer)throw new OperationReadinessError('OPERATION_READINESS_UNAVAILABLE',503);const signerPlan=await prepareSignerAcquisition(signerState.signer,proof?.claims.authRecoveryContext,readServerBridgeRpc,true);fresh();patch.updatedAt=Date.now();const committed=store.mutateOperationReadiness(selection,state=>{this.authority(state,actor,proof);if(readinessFingerprint(state.graph)!==initial)throw new OperationReadinessError('OPERATION_CONTEXT_CHANGED');return patch},signerPlan);

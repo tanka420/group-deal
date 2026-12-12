@@ -11,7 +11,7 @@ export class OrderReviewService{
  private static authority(proof:SessionProof,state:OrderReviewState,orderId:string,kind:'SUBMIT'|'REPLY'){
   const user=SessionService.assertCommitted(proof,state.auth),order=state.order;if(!order)throw new OrderReviewError('ORDER_REVIEW_NOT_FOUND',404);
   if(order.id!==orderId)throw new OrderReviewError('ORDER_REVIEW_UNAVAILABLE',503);
-  if(kind==='SUBMIT'?order.buyerAccountId!==user.id:state.campaign?.sellerId!==user.id||!user.roles.includes('seller'))throw new OrderReviewError('ORDER_REVIEW_FORBIDDEN',403);
+  if(kind==='SUBMIT'?(order.buyerAccountId!==user.id||state.campaign?.sellerId===user.id):state.campaign?.sellerId!==user.id||!user.roles.includes('seller'))throw new OrderReviewError('ORDER_REVIEW_FORBIDDEN',403);
   return order;
  }
  private static failure(e:unknown):never{if(e instanceof SessionError||e instanceof OrderReviewError)throw e;if(e instanceof StorageConflict||e instanceof Error&&e.message.startsWith('CONFLICT:'))throw new OrderReviewError('ORDER_REVIEW_CONFLICT',409);throw new OrderReviewError('ORDER_REVIEW_UNAVAILABLE',503);}

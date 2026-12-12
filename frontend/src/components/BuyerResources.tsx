@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import { useAuth } from "../context/AuthContext";
 import {useLanguage} from '../context/LanguageContext';
 import {ResourceGrant,BuyerResourceError,loadResourceGrants,activateResourceGrant,downloadResourceGrant} from '../services/buyerResources';
+import {dateTime} from '../utils/dateTime';
 export function BuyerResources({orderId}:{orderId:string}) {
   const {user,token,getSessionEpoch}=useAuth(),{language}=useLanguage(),text=(vi:string,en:string)=>language==='en'?en:vi;
   const scope={userId:user?.id,token,orderId},current=useRef(scope);current.current=scope;
@@ -33,7 +34,7 @@ export function BuyerResources({orderId}:{orderId:string}) {
   };
   const error=visible?view.error:null,busy=visible?view.busy:null,loading=!visible||view.loading;
   const errorText=error==='LICENSE_EXPIRED'?text('Thời hạn license đã kết thúc. Liên hệ hỗ trợ của đơn.','The license period has ended. Contact order support.'):error==='ACTIVATION_WINDOW_EXPIRED'?text('Đã hết hạn kích hoạt. Liên hệ hỗ trợ của đơn.','The activation window has ended. Contact order support.'):error==='RESOURCE_INTEGRITY_FAILED'?text('Chưa xác minh được tính toàn vẹn tệp; bản tải chưa được lưu.','File integrity could not be verified; the download was not saved.'):text('Chưa hoàn tất thao tác. Tải lại quyền truy cập để kiểm tra trước khi thử lại.','The action was not completed. Reload access to check its status before retrying.');
-  const date=(n:number)=>new Date(n).toLocaleString(language==='en'?'en-GB':'vi-VN');
+  const date=(n:number)=>dateTime(n,language);
   return <section className="resource-library" aria-label={text('Tài nguyên đã mua','Purchased resources')}><h4>{text('Tài nguyên và license của đơn','Order resources and licenses')}</h4>
     {loading&&<p role="status">{text('Đang tải quyền truy cập…','Loading resource access…')}</p>}{error&&<p role="alert" className="notice notice-error">{errorText}</p>}
     {visible&&view.notice&&<p role="status">{view.notice==='ACTIVATED'?text('Đã xác nhận kích hoạt quyền truy cập.','Resource activation confirmed.'):text('Đã kiểm tra tính toàn vẹn và bắt đầu lưu tệp.','File integrity verified; saving has started.')}</p>}

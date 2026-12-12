@@ -1,5 +1,5 @@
 export interface TransactionOperation {
-  id:string; userId:string; action:"PUBLISH"|"DELIVER"|"BUY"|"BUYER_CLAIM"|"SELLER_CLAIM"|"DISPUTE"|"RESOLVE"|"CONFIRM"|"BREACH"|"SETTLE";
+  id:string; userId:string; action:"PUBLISH"|"DELIVER"|"BUY"|"BUYER_CLAIM"|"SELLER_CLAIM"|"DISPUTE"|"RESOLVE"|"CONFIRM"|"BREACH"|"SETTLE"|"FINALIZE"|"CANCEL_DRAFT";
   resourceId:string; chainId:number; hubAddress:string; principal:string; idempotencyKey:string;
   payloadHash:string; calldata:string; intentId:string; expectedFunction:string; expectedEvent:string; expectedEventArgs:Record<string,string|number>;
   phase:"PREPARED"|"AWAITING_SIGNATURE"|"SUBMITTED"|"RECEIPT_VERIFIED"|"PROJECTED"|"UNKNOWN"|"REVERTED"|"SUPERSEDED"|"EXPIRED";

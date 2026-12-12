@@ -234,11 +234,24 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const getExternalSigner = () => ensureArcExternalSigner();
+  const circleUserTokenFresh=(userToken:string)=>{
+    try{
+      const parts=userToken.split('.');
+      if(parts.length!==3)return true;
+      const base64=parts[1].replace(/-/g,'+').replace(/_/g,'/');
+      const padded=base64.padEnd(base64.length+(4-base64.length%4)%4,'=');
+      const claims=JSON.parse(atob(padded)) as {exp?:unknown};
+      if(typeof claims?.exp==='number'&&Number.isFinite(claims.exp)){
+        return claims.exp>Math.floor(Date.now()/1000)+60;
+      }
+      return true;
+    }catch{return true;}
+  };
   const preflightPreparedOperation:Web3ContextType['preflightPreparedOperation']=async(operation)=>{
-    // Circle credentials live in memory and can be absent after a full page reload.
+    // Circle credentials live in memory and can be absent or expired after a page reload/idle period.
     // Check before readiness reserves the intent for signing.
     if(walletMode==='CIRCLE_EMBEDDED'){
-      if(!token||!circleCredentials||!user?.circleWallet)throw new CircleRecoveryError('SESSION');
+      if(!token||!circleCredentials||!user?.circleWallet||!circleUserTokenFresh(circleCredentials.userToken))throw new CircleRecoveryError('SESSION');
       return;
     }
     if(walletMode!=='EXTERNAL_REOWN')return;
@@ -552,6 +565,8 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
     else if(operation.action==="DISPUTE"&&call.name==="openDispute")intent={type:"OPEN_DISPUTE",campaignId:String(call.args[0]),orderId:String(call.args[1])};
     else if(operation.action==="BREACH"&&call.name==="claimDeliveryBreach")intent={type:"CLAIM_DELIVERY_BREACH",campaignId:String(call.args[0]),orderId:String(call.args[1])};
     else if(operation.action==="SETTLE"&&call.name==="settleUndisputedOrder")intent={type:"SETTLE_UNDISPUTED",campaignId:String(call.args[0]),orderId:String(call.args[1])};
+    else if(operation.action==="FINALIZE"&&call.name==="finalizeCampaign")intent={type:"FINALIZE_CAMPAIGN",campaignId:String(call.args[0])};
+    else if(operation.action==="CANCEL_DRAFT"&&call.name==="cancelDraftCampaign")intent={type:"CANCEL_DRAFT_CAMPAIGN",campaignId:String(call.args[0])};
     else if(operation.action==="RESOLVE"&&call.name==="resolveDispute")intent={type:"RESOLVE_DISPUTE",campaignId:String(call.args[0]),orderId:String(call.args[1]),buyerShare:String(call.args[2]),sellerShare:String(call.args[3])};
     else throw new Error("Thao tác chưa hỗ trợ ký từ lịch sử giao dịch");
     if(iface.encodeFunctionData(call.name,Array.from(call.args)).toLowerCase()!==operation.calldata.toLowerCase())throw new Error("Intent calldata không canonical");

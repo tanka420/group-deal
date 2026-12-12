@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {useAuth} from '../context/AuthContext';
 import {useLanguage} from '../context/LanguageContext';
 import {cleanHttpsEvidenceUrl} from '../../../shared/evidence.mjs';
+import {parseVietnamDateTimeLocal} from '../utils/dateTime';
 
 type Submission={id:string;status:string;declaration?:string;declarationText?:string;evidenceRefs?:string[];product?:{title?:string;description?:string};};
 export function DemoOperationsPanel(){
@@ -30,8 +31,10 @@ function ReviewSubmission({row,token,en,onSaved}:{row:Submission;token:string;en
  const [decision,setDecision]=useState('APPROVED'),[reason,setReason]=useState(''),[expiry,setExpiry]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(false);
  async function save(event:React.FormEvent){
   event.preventDefault();if(busy)return;setBusy(true);setError(false);
-  try{
-   const response=await fetch('/api/demo-operations/rights/'+encodeURIComponent(row.id)+'/review',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({decision:row.status==='APPROVED'?'REVOKED':decision,reason,...(decision==='APPROVED'&&row.status!=='APPROVED'?{validUntil:Math.floor(new Date(expiry).getTime()/1000)}:{})})});
+   try{
+    const parsedValidUntil=decision==='APPROVED'&&row.status!=='APPROVED'?parseVietnamDateTimeLocal(expiry):undefined;
+    if(decision==='APPROVED'&&row.status!=='APPROVED'&&!parsedValidUntil)throw Error();
+    const response=await fetch('/api/demo-operations/rights/'+encodeURIComponent(row.id)+'/review',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({decision:row.status==='APPROVED'?'REVOKED':decision,reason,...(parsedValidUntil!==undefined?{validUntil:parsedValidUntil}:{})})});
    if(!response.ok)throw Error();onSaved();
   }catch{setError(true);}finally{setBusy(false);}
  }

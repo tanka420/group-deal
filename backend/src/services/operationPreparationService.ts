@@ -148,6 +148,58 @@ export class OperationPreparationService {
     catch (e) {
         throw this.safe(e);
     } }
+    static finalizeCampaign(actor: string, campaignId: string, key: string, proof?: SessionProof) { try {
+        const s: PreparationSelection = { actorId: actor, action: 'FINALIZE', resourceId: campaignId, idempotencyKey: key }, b = this.begin(s, proof), campaign = b.state.graph.campaigns[campaignId], user = b.state.auth.user;
+        if (!campaign || !user?.activeWallet || !ethers.isAddress(user.activeWallet))
+            throw new OperationPreparationError('OPERATION_PREPARATION_FORBIDDEN', 403);
+        const principal = ethers.getAddress(user.activeWallet);
+        if (b.state.prior) {
+            this.base(b.state.prior, s, principal);
+            return operationPublicDto(b.state.prior);
+        }
+        this.pending(b.state, s);
+        if (campaign.chainId !== config.arcChainId || campaign.hubAddress?.toLowerCase() !== config.hubAddress.toLowerCase() || !Number.isSafeInteger(campaign.onchainCampaignId) || (campaign.onchainCampaignId ?? 0) < 1)
+            throw new OperationPreparationError('OPERATION_POLICY_UNAVAILABLE');
+        if (!['PUBLISHED', 'ACTIVE'].includes(campaign.status))
+            throw new OperationPreparationError('OPERATION_POLICY_UNAVAILABLE');
+        if (campaign.endTime > Math.floor(Date.now() / 1000))
+            throw new OperationPreparationError('OPERATION_POLICY_UNAVAILABLE');
+        const calldata = iface.encodeFunctionData('finalizeCampaign', [campaign.onchainCampaignId]);
+        const operation = b.commit(current => {
+            if (current.prior) { this.base(current.prior, s, principal); return { existing: current.prior }; }
+            this.pending(current, s);
+            return { operation: buildOperation({ userId: actor, action: 'FINALIZE', resourceId: campaignId, principal, idempotencyKey: key, calldata, intentId: `finalize:${campaignId}:${campaign.onchainCampaignId}`, expectedFunction: 'finalizeCampaign', expectedEvent: 'CampaignFinalized', expectedEventArgs: { campaignId: campaign.onchainCampaignId! } }) };
+        });
+        return operationPublicDto(operation);
+    }
+    catch (e) {
+        throw this.safe(e);
+    } }
+    static cancelDraftCampaign(actor: string, campaignId: string, key: string, proof?: SessionProof) { try {
+        const s: PreparationSelection = { actorId: actor, action: 'CANCEL_DRAFT', resourceId: campaignId, idempotencyKey: key }, b = this.begin(s, proof), campaign = b.state.graph.campaigns[campaignId], user = b.state.auth.user;
+        if (!campaign || campaign.sellerId !== actor || !user?.roles.includes('seller'))
+            throw new OperationPreparationError('OPERATION_PREPARATION_FORBIDDEN', 403);
+        const principal = ethers.getAddress(campaign.sellerPayoutWallet);
+        if (b.state.prior) {
+            this.base(b.state.prior, s, principal);
+            return operationPublicDto(b.state.prior);
+        }
+        this.pending(b.state, s);
+        if (campaign.chainId !== config.arcChainId || campaign.hubAddress?.toLowerCase() !== config.hubAddress.toLowerCase() || !Number.isSafeInteger(campaign.onchainCampaignId) || (campaign.onchainCampaignId ?? 0) < 1)
+            throw new OperationPreparationError('OPERATION_POLICY_UNAVAILABLE');
+        if (campaign.status !== 'PUBLISHED' || campaign.totalBuyerCount > 0 || campaign.totalUnitsCommitted > 0)
+            throw new OperationPreparationError('OPERATION_POLICY_UNAVAILABLE');
+        const calldata = iface.encodeFunctionData('cancelDraftCampaign', [campaign.onchainCampaignId]);
+        const operation = b.commit(current => {
+            if (current.prior) { this.base(current.prior, s, principal); return { existing: current.prior }; }
+            this.pending(current, s);
+            return { operation: buildOperation({ userId: actor, action: 'CANCEL_DRAFT', resourceId: campaignId, principal, idempotencyKey: key, calldata, intentId: `cancel_draft:${campaignId}:${campaign.onchainCampaignId}`, expectedFunction: 'cancelDraftCampaign', expectedEvent: 'CampaignStatusChanged', expectedEventArgs: { campaignId: campaign.onchainCampaignId!, oldStatus: 0, newStatus: 3 } }) };
+        });
+        return operationPublicDto(operation);
+    }
+    catch (e) {
+        throw this.safe(e);
+    } }
     static async deliverProvider(actor:string,orderId:string,key:string,proof?:SessionProof){try{
       const s:PreparationSelection={actorId:actor,action:'DELIVER',resourceId:orderId,idempotencyKey:key},b=this.begin(s,proof),graph=b.state.graph,order=graph.orders[orderId],campaign=order&&graph.campaigns[order.campaignId];
       if(!order||!campaign||campaign.sellerId!==actor||!b.state.auth.user?.roles.includes('seller'))throw new OperationPreparationError('OPERATION_PREPARATION_FORBIDDEN',403);

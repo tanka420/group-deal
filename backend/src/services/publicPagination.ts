@@ -1,4 +1,4 @@
-import {categoryId} from '../../../shared/marketplace.mjs';
+import {categoryId,categoryLabel} from '../../../shared/marketplace.mjs';
 import crypto from "node:crypto";
 import {z} from "zod";
 import {config} from "../config";
@@ -50,7 +50,7 @@ export function pagePublicCampaigns(records:CampaignRecord[],query:unknown,selle
     if(min!==null&&BigInt(card(c).currentPriceBaseUnits)<min||max!==null&&BigInt(card(c).currentPriceBaseUnits)>max)return false;
     if(!q)return true;
     const product=campaignDto(c,state).product;
-    const text=normalizeCatalogText([c.title,c.description,c.category,product?.title,product?.vendor,product?.license?.edition].filter(v=>typeof v==='string').join(' '));
+    const text=normalizeCatalogText([c.title,c.description,c.category,categoryId(c.category),categoryLabel(c.category,'vi'),categoryLabel(c.category,'en'),product?.title,product?.vendor,product?.license?.edition].filter(v=>typeof v==='string').join(' '));
     return q.split(' ').every(term=>text.includes(term));
   });
   const key=(c:CampaignRecord)=>sort.startsWith('price-')?BigInt(card(c).currentPriceBaseUnits):BigInt(sort==='ending'?c.endTime:c.startTime);

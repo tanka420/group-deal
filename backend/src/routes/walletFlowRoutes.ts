@@ -29,6 +29,7 @@ export function createWalletFlowRouter(options:{database:TransactionalStore;orig
  router.post('/:id/steps/:stepId/ready',run(req=>service.ready(...reference(req),req.body)));
  router.post('/:id/steps/:stepId/hash',run(req=>service.observe(...reference(req),req.body)));
  router.post('/:id/steps/:stepId/recover',run(req=>{empty.parse(req.body);return service.recover(...reference(req));}));
+ router.post('/:id/steps/:stepId/cancel',run(req=>service.cancelUnsigned(...reference(req),req.body)));
  router.post('/:id/steps/:stepId/circle/challenge',run(req=>service.circleChallenge(...reference(req),req.body)));
  router.post('/:id/steps/:stepId/circle/resume',run(req=>service.resumeCircleChallenge(...reference(req),req.body)));
  router.post('/:id/steps/:stepId/circle/repair',run(req=>service.repairCircleFee(...reference(req),req.body)));

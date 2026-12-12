@@ -12,6 +12,7 @@ import { assertProjectionScope } from "./projectionScope";
 import { inCurrentDeployment, projectionId } from "./deploymentBindings";
 import { eventDigest, eventIndex, readCanonicalBlock, readEventTransaction, validateEventCoordinates } from "./eventEvidence";
 import {IndexerSignals} from './operationalSignals';
+import {ResourceDeliveryService} from './resourceDeliveryService';
 
 export class IndexerProjection {
   constructor(private readonly projection: TransactionalStore, private readonly sideEffects = true, private readonly shadowRebuild = false) {}
@@ -221,6 +222,7 @@ export class IndexerProjection {
       throw new Error("EVENT_EVIDENCE_INVALID: block hash changed during verification");
     if(cursor&&(await readCanonicalBlock(this.provider,cursor.toBlock)).hash.toLowerCase()!==cursor.blockHash.toLowerCase())throw Error('EVENT_EVIDENCE_INVALID: range endpoint block changed');
     const campaignChainIds=[...new Set(sortedLogs.map(log=>iface.parseLog(log)?.args.campaignId?.toString()).filter(Boolean))] as string[],orderChainIds=[...new Set(sortedLogs.map(log=>iface.parseLog(log)?.args.orderId?.toString()).filter(Boolean))] as string[];
+    const releaseStagedOrders=new Set<string>(),releaseStagedCampaigns=new Set<string>();
     this.projection.mutateFinancialProjection({campaignChainIds,orderChainIds,eventKeys:sortedLogs.map(key),sideEffects:this.sideEffects},graph=>{
       this.projecting=graph;this.sideEffectTarget={db:graph,transaction:<T>(callback:()=>T)=>callback()} as TransactionalStore;
       try {
@@ -231,6 +233,8 @@ export class IndexerProjection {
         if(parsed.name!=="CommitmentMade"&&parsed.args.orderId!==undefined&&!graph.orders[this.orderProjectionId(parsed.args.orderId.toString())])
           throw new Error("PROJECTION_GAP: commitment is missing before its order event");
         this.handleEvent(parsed.name,parsed.args,log,iface,{block,claimTx,creation});
+        if (parsed.name === "DeliveryBreached" && parsed.args.orderId !== undefined) releaseStagedOrders.add(this.orderProjectionId(parsed.args.orderId.toString()));
+        if ((parsed.name === "EmergencyCancelled" || (parsed.name === "CampaignStatusChanged" && Number(parsed.args.newStatus) === 3)) && parsed.args.campaignId !== undefined) releaseStagedCampaigns.add(this.campaignProjectionId(parsed.args.campaignId.toString()));
         if (parsed.args.orderId !== undefined) this.appendTransaction(this.orderProjectionId(parsed.args.orderId.toString()),parsed.name,log);
         const journalRecord:EventJournalRecord = {
           id:eventKey,chainId:config.arcChainId,contractAddress:ethers.getAddress(log.address),blockNumber:log.blockNumber,
@@ -243,6 +247,10 @@ export class IndexerProjection {
       }
       }finally{this.projecting=undefined;this.sideEffectTarget=undefined;}
     },cursor);
+    if (this.sideEffects) {
+      for (const orderId of releaseStagedOrders) ResourceDeliveryService.releaseStagedResourcesForOrder(orderId);
+      for (const campaignId of releaseStagedCampaigns) ResourceDeliveryService.releaseStagedResourcesForCampaign(campaignId);
+    }
   }
 
   private async processBlockRange(fromBlock: number, toBlock: number): Promise<string> {
@@ -769,6 +777,23 @@ export class IndexerProjection {
           this.appendTransaction(ord.id, claimType === ClaimType.BUYER ? "BuyerFundsClaimed" : "SellerProceedsClaimed", log);
         }
 
+        break;
+      }
+
+      case "CampaignStatusChanged": {
+        const campaignId = this.campaignProjectionId(args.campaignId.toString());
+        const newStatus = Number(args.newStatus);
+        const campaign = this.projecting!.campaigns[campaignId];
+        if (campaign) {
+          if (newStatus === 3) {
+            campaign.status = "CANCELLED";
+            this.enqueue(log, campaign.sellerId, "campaign.cancelled", { campaignId });
+          } else if (newStatus === 1 && campaign.status === "PUBLISHED") {
+            campaign.status = "ACTIVE";
+          } else if (newStatus === 2) {
+            campaign.status = "FINALIZED";
+          }
+        }
         break;
       }
 

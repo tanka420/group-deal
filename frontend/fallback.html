@@ -5,9 +5,9 @@
   <h1 data-i18n="heading">Thao tác trực tiếp trên Arc Testnet</h1><p data-i18n="intro"></p><p id="deployment" class="mono"></p><p data-i18n="circle"></p><p data-i18n="pending"></p>
   <button id="connect" type="button" data-i18n="connect">Kết nối ví external</button><p id="wallet" class="mono" data-i18n="disconnected">Chưa kết nối ví.</p>
   <form id="prepare">
-    <label for="action" data-i18n="action">Thao tác</label><select id="action"><option value="DISPUTE" data-i18n="actionDISPUTE">Mở dispute</option><option value="BREACH" data-i18n="actionBREACH">Phân bổ hoàn tiền quá SLA</option><option value="BUYER_CLAIM" data-i18n="actionBUYER_CLAIM">Rút tiền buyer</option><option value="SELLER_CLAIM" data-i18n="actionSELLER_CLAIM">Rút doanh thu seller</option></select>
+    <label for="action" data-i18n="action">Thao tác</label><select id="action"><option value="DISPUTE" data-i18n="actionDISPUTE">Mở dispute</option><option value="BREACH" data-i18n="actionBREACH">Phân bổ hoàn tiền quá SLA</option><option value="BUYER_CLAIM" data-i18n="actionBUYER_CLAIM">Rút tiền buyer</option><option value="SELLER_CLAIM" data-i18n="actionSELLER_CLAIM">Rút doanh thu seller</option><option value="FINALIZE" data-i18n="actionFINALIZE">Chốt chiến dịch đã hết giờ</option></select>
     <label for="campaign" data-i18n="campaign">ID campaign trên chain</label><input id="campaign" inputmode="numeric" pattern="[1-9][0-9]*" required>
-    <label for="order" data-i18n="order">ID order trên chain</label><input id="order" inputmode="numeric" pattern="[1-9][0-9]*" required>
+    <label for="order" data-i18n="order">ID order trên chain</label><input id="order" inputmode="numeric" pattern="[1-9][0-9]*">
     <label for="reason" data-i18n="reason">Lý do dispute (chỉ hash được gửi lên chain)</label><textarea id="reason" maxlength="4000" autocomplete="off"></textarea><p data-i18n="privateReason"></p><button type="submit" data-i18n="prepare">Kiểm tra chain, quyền và gas</button>
   </form>
   <label for="existing-hash" data-i18n="existingHash">Hash đã gửi từ app/ví, chưa có checkpoint tại host này</label><input id="existing-hash" class="mono" autocomplete="off" placeholder="0x…"><button id="import" type="button" data-i18n="import">Tra giao dịch đã gửi</button>

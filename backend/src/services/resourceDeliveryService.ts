@@ -108,4 +108,44 @@ export class ResourceDeliveryService {
     const expected=crypto.createHmac("sha256",encryptionKey(keyId)).update(`resource-download:v1:${userId}:${grantId}:${expiresAt}`).digest("hex");
     if(!crypto.timingSafeEqual(Buffer.from(expected,"hex"),Buffer.from(signature,"hex")))throw new ResourceAccessError('RESOURCE_DOWNLOAD_TOKEN_INVALID');
   }
+  /** Release RESERVED license keys back to AVAILABLE and cancel STAGED grants when an order/delivery cannot complete. */
+  public static releaseStagedResourcesForOrder(orderId:string,operationId?:string):number {
+    return store.transaction(()=>{
+      let released=0;
+      for(const grant of Object.values(store.db.resourceGrants)){
+        if(grant.orderId===orderId&&grant.state==='STAGED'){
+          grant.state='CANCELLED';
+        }
+      }
+      for(const key of Object.values(store.db.licenseInventory)){
+        if(key.status==='RESERVED'&&key.orderId===orderId&&(!operationId||key.operationId===operationId)){
+          key.status='AVAILABLE';
+          delete key.orderId;
+          delete key.operationId;
+          released++;
+        }
+      }
+      return released;
+    });
+  }
+  public static releaseStagedResourcesForCampaign(campaignId:string):number {
+    const orderIds=Object.values(store.db.orders).filter(o=>o.campaignId===campaignId).map(o=>o.id);
+    if(!orderIds.length)return 0;
+    return store.transaction(()=>{
+      const set=new Set(orderIds);
+      let released=0;
+      for(const grant of Object.values(store.db.resourceGrants)){
+        if(set.has(grant.orderId)&&grant.state==='STAGED')grant.state='CANCELLED';
+      }
+      for(const key of Object.values(store.db.licenseInventory)){
+        if(key.status==='RESERVED'&&key.orderId&&set.has(key.orderId)){
+          key.status='AVAILABLE';
+          delete key.orderId;
+          delete key.operationId;
+          released++;
+        }
+      }
+      return released;
+    });
+  }
 }

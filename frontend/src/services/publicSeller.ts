@@ -24,7 +24,7 @@ export async function getPublicSeller(id:string,signal:AbortSignal):Promise<Publ
   return readPublicSeller(data.seller,alias.id,scope);
  }
 }
-function imageUrl(value:unknown):string|null{if(typeof value!=='string'||value.length>2000)return null;try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
+function imageUrl(value:unknown):string|null{if(typeof value!=='string'||value.length>2000)return null;if(/^\/(?:api\/product-images\/[A-Za-z0-9._-]+|images\/[A-Za-z0-9._/-]+)$/.test(value)&&!value.includes('..'))return value;try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
 export async function getSellerDeals(id:string,cursor:string|null,signal:AbortSignal):Promise<SellerDealPage>{
  if(!validId(id))throw new PublicSellerUnavailable(404);if(cursor!==null&&!/^[A-Za-z0-9_-]{1,512}$/.test(cursor))throw new Error('PUBLIC_SELLER_INVALID');
  const data=await get('/sellers/'+encodeURIComponent(id)+'/campaigns?limit=12&sort=newest'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal),p=data.pagination;

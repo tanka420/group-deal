@@ -51,12 +51,12 @@ export class OperationCompletionService {
       if(legacy.txHash&&op.txHash&&!completionSame(legacy.txHash,op.txHash)||legacy.expectedCalldata!==undefined&&legacy.expectedCalldata!==op.calldata
         ||legacy.proofHash!==undefined&&!completionSame(legacy.proofHash,op.expectedEventArgs.proofHash))throw new OperationCompletionError('OPERATION_COMPLETION_CONTEXT_CHANGED');
     }
-    const order=s.graph.orders[id],campaign=s.graph.campaigns[['PUBLISH','BUY','BUYER_CLAIM','SELLER_CLAIM'].includes(action)?id:order?.campaignId];
+    const order=s.graph.orders[id],campaign=s.graph.campaigns[['PUBLISH','BUY','BUYER_CLAIM','SELLER_CLAIM','FINALIZE','CANCEL_DRAFT'].includes(action)?id:order?.campaignId];
     if(!campaign)throw new OperationCompletionError('OPERATION_CANONICAL_PROJECTION_REQUIRED');
     const principal=op?.principal??(action==='CONFIRM'?order?.buyerPrincipal:campaign.sellerPayoutWallet);
     if(!principal||!ethers.isAddress(principal))throw new OperationCompletionError('OPERATION_COMPLETION_FORBIDDEN',403);
     if(action!=='PUBLISH'&&(campaign.chainId!==config.arcChainId||!completionSame(campaign.hubAddress,config.hubAddress)||!Number.isSafeInteger(campaign.onchainCampaignId)||campaign.onchainCampaignId!<1))throw new OperationCompletionError('OPERATION_COMPLETION_CONTEXT_CHANGED');
-    if(['PUBLISH','DELIVER','SELLER_CLAIM','SETTLE'].includes(action)&&(campaign.sellerId!==selection.actorId||!s.auth.user!.roles.includes('seller')||!completionSame(principal,campaign.sellerPayoutWallet)))throw new OperationCompletionError('OPERATION_COMPLETION_FORBIDDEN',403);
+    if(['PUBLISH','DELIVER','SELLER_CLAIM','SETTLE','CANCEL_DRAFT'].includes(action)&&(campaign.sellerId!==selection.actorId||!s.auth.user!.roles.includes('seller')||!completionSame(principal,campaign.sellerPayoutWallet)))throw new OperationCompletionError('OPERATION_COMPLETION_FORBIDDEN',403);
     if(action==='RESOLVE'&&(!s.auth.user!.roles.includes('operator')||!completionSame(principal,config.operatorAddress)))throw new OperationCompletionError('OPERATION_COMPLETION_FORBIDDEN',403);
     if(order){if(order.chainId!==config.arcChainId||!completionSame(order.hubAddress,config.hubAddress)||!Number.isSafeInteger(order.onchainOrderId)||order.onchainOrderId<1)throw new OperationCompletionError('OPERATION_COMPLETION_CONTEXT_CHANGED');
       if(['CONFIRM','DISPUTE','BREACH'].includes(action)&&(order.buyerAccountId!==selection.actorId||!completionSame(principal,order.buyerPrincipal)))throw new OperationCompletionError('OPERATION_COMPLETION_FORBIDDEN',403);
@@ -133,6 +133,14 @@ export class OperationCompletionService {
         if(!Number.isSafeInteger(row.financialProjectionBlock)||row.financialProjectionBlock!<v.blockNumber||!row.transactionHistory?.some(h=>h.action===(seller?'SellerProceedsClaimed':'BuyerFundsClaimed')&&completionSame(h.txHash,v.txHash)&&h.blockNumber===v.blockNumber&&completionSame(h.blockHash,v.blockHash)&&h.logIndex===s.event!.logIndex&&h.chainId===config.arcChainId&&completionSame(h.hubAddress,config.hubAddress)))throw new OperationCompletionError('OPERATION_CANONICAL_PROJECTION_REQUIRED');
       }
       if(op!.phase==='PROJECTED')return plan;
+    }else if(action==='FINALIZE'){
+      if(String(v.parsedEvent.campaignId)!==String(campaign.onchainCampaignId)||campaign.status!=='FINALIZED')throw new OperationCompletionError('OPERATION_CANONICAL_PROJECTION_REQUIRED');
+      if(op!.phase==='PROJECTED')return plan;
+      audit('finalize:'+v.txHash,'user','CAMPAIGN_FINALIZED',{campaignId:campaign.id,onchainCampaignId:campaign.onchainCampaignId,txHash:v.txHash,blockNumber:v.blockNumber});
+    }else if(action==='CANCEL_DRAFT'){
+      if(String(v.parsedEvent.campaignId)!==String(campaign.onchainCampaignId)||Number(v.parsedEvent.newStatus)!==3||campaign.status!=='CANCELLED')throw new OperationCompletionError('OPERATION_CANONICAL_PROJECTION_REQUIRED');
+      if(op!.phase==='PROJECTED')return plan;
+      audit('cancel-draft:'+v.txHash,'seller','CAMPAIGN_CANCELLED',{campaignId:campaign.id,onchainCampaignId:campaign.onchainCampaignId,txHash:v.txHash,blockNumber:v.blockNumber});
     }else{
       this.indexedOrder(order,v,campaign,s.event!.logIndex);if(!['CONFIRM','BREACH','SETTLE'].includes(action))throw new OperationCompletionError('OPERATION_COMPLETION_ACTION_UNAVAILABLE');
       if(op){const input=OrderActionService.completionMetadata(op),call=iface.parseTransaction({data:op.calldata});if(input.action!==action||String(call?.args[0])!==String(campaign.onchainCampaignId)||String(call?.args[1])!==String(order.onchainOrderId)||op.orderTermsHash!==campaign.termsHash)throw new OperationCompletionError('OPERATION_COMPLETION_CONTEXT_CHANGED');if(op.phase==='PROJECTED')return plan;

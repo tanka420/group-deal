@@ -3,7 +3,7 @@ import {signerHoldMessage} from "./signerHoldMessage";
 /** Managed review dialogs show bounded bilingual errors rather than provider/API diagnostics. */
 export function managedOperationError(error:unknown,fallback:UiMessage):UiMessage {return error instanceof UiError?error.displayMessage:fallback;}
 export interface TransactionOperation {
-  id:string;action:"PUBLISH"|"DELIVER"|"BUY"|"BUYER_CLAIM"|"SELLER_CLAIM"|"DISPUTE"|"RESOLVE"|"CONFIRM"|"BREACH"|"SETTLE";
+  id:string;action:"PUBLISH"|"DELIVER"|"BUY"|"BUYER_CLAIM"|"SELLER_CLAIM"|"DISPUTE"|"RESOLVE"|"CONFIRM"|"BREACH"|"SETTLE"|"FINALIZE"|"CANCEL_DRAFT";
   resourceId:string;chainId:number;hubAddress:string;principal:string;calldata:string;
   phase:"PREPARED"|"AWAITING_SIGNATURE"|"SUBMITTED"|"RECEIPT_VERIFIED"|"PROJECTED"|"UNKNOWN"|"REVERTED"|"SUPERSEDED"|"EXPIRED";
   txHash?:string;createdAt:number;updatedAt:number;expectedEventArgs:Record<string,string|number>;

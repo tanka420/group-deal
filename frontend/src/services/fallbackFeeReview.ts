@@ -18,7 +18,7 @@ export function fallbackFeeIsFresh(budget:FallbackFeeBudget,now=Date.now()){
 }
 export function fallbackFeeKey(intent:FallbackIntent){
  const b=intent.feeReview;if(!b)throw invalid();assertFallbackFee(b);
- if(decimal(intent.gasBudget,true)!==decimal(b.feeReserve,true)||!['DISPUTE','BREACH','BUYER_CLAIM','SELLER_CLAIM'].includes(intent.action)||!/^0x[\da-fA-F]{40}$/.test(intent.principal)||!/^0x(?:[\da-fA-F]{2}){4,65536}$/.test(intent.calldata))throw invalid();
+ if(decimal(intent.gasBudget,true)!==decimal(b.feeReserve,true)||!['DISPUTE','BREACH','BUYER_CLAIM','SELLER_CLAIM','FINALIZE'].includes(intent.action)||!/^0x[\da-fA-F]{40}$/.test(intent.principal)||!/^0x(?:[\da-fA-F]{2}){4,65536}$/.test(intent.calldata))throw invalid();
  return JSON.stringify([intent.action,intent.campaignId,intent.orderId,intent.principal.toLowerCase(),intent.calldata.toLowerCase(),intent.amount,intent.reasonHash,intent.gasBudget,b.gasLimit,b.gasPrice,b.networkFee,b.balance,b.requestedAt,b.expiresAt]);
 }
 export function fallbackFeeCanSign(intent:FallbackIntent,now=Date.now()){

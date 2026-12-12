@@ -5,11 +5,13 @@ import {deriveCampaignIdentity} from "../utils/crypto";
 import {TransactionOperation} from "../domain/operation";
 import {ArcReadProvider} from "./arcReadProvider";
 import {OperationService} from "./operationService";
+import {SessionService,type SessionProof} from "./sessionService";
 import {HUB_ABI} from "../contracts/hubAbi";
 
 const iface=new ethers.Interface(HUB_ABI),equal=(a:unknown,b:unknown)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
 const buyTypes={BuyAuthorization:[{name:"chainId",type:"uint256"},{name:"hubContract",type:"address"},{name:"campaignId",type:"uint256"},{name:"termsHash",type:"bytes32"},{name:"campaignIdentity",type:"bytes32"},{name:"buyerWallet",type:"address"},{name:"nonce",type:"uint256"},{name:"maxQuantity",type:"uint256"},{name:"deadline",type:"uint256"}]};
-function scoped(userId:string,id:string):TransactionOperation {
+function scoped(userId:string,id:string,proof?:SessionProof):TransactionOperation {
+  if(proof)SessionService.assertCommitted(proof,store.readAuthState(userId,proof.key));
   const operation=OperationService.owned(userId,id);
   if(operation.action!=="BUY"||operation.chainId!==config.arcChainId||!equal(operation.hubAddress,config.hubAddress))throw new Error("CONFLICT: BUY expiry requires the original account and deployment");
   return operation;
@@ -23,8 +25,8 @@ function block(raw:any,number:number){
 
 /** Proves this signed authorization cannot make a future commitment and was not consumed at B. No financial projection. */
 export class BuyExpiryService {
-  static async expire(userId:string,id:string):Promise<TransactionOperation>{
-    const original=scoped(userId,id);
+  static async expire(userId:string,id:string,proof?:SessionProof):Promise<TransactionOperation>{
+    const original=scoped(userId,id,proof);
     if(original.phase==="EXPIRED"&&original.authorizationExpiry)return original;
     if(!eligible(original))throw new Error("CONFLICT: recover the existing receipt/outcome before checking expiry");
     const operation=structuredClone(original),quote=operation.purchaseQuote;let call:ethers.TransactionDescription|null;
@@ -64,7 +66,7 @@ export class BuyExpiryService {
       const repeatedHead=block(headAgain,head.number),repeatedOrigin=block(originAgain,origin.number);
       if(!equal(repeatedHead.hash,head.hash)||repeatedHead.timestamp!==head.timestamp||!equal(repeatedOrigin.hash,origin.hash)||repeatedOrigin.timestamp!==origin.timestamp)throw new Error("RPC_UNAVAILABLE: expiry canonical block changed");
       return store.transaction(()=>{
-        const current=scoped(userId,id);if(current.phase==="EXPIRED"&&current.authorizationExpiry)return current;
+        const current=scoped(userId,id,proof);if(current.phase==="EXPIRED"&&current.authorizationExpiry)return current;
         if(!eligible(current)||current.txHash!==operation.txHash||current.calldata!==operation.calldata||current.payloadHash!==operation.payloadHash||current.principal!==operation.principal||JSON.stringify(current.purchaseQuote)!==JSON.stringify(quote))throw new Error("CONFLICT: BUY intent changed during expiry verification");
         if(current.projectedOrderId||Object.values(store.db.orders).some(order=>order.commitmentTxHash&&equal(order.commitmentTxHash,current.txHash)))throw new Error("CONFLICT: existing commitment projection requires reconciliation");
         current.authorizationExpiry={blockNumber:head.number,blockHash:head.hash,blockTimestamp:head.timestamp,deadline:Number(call.args.authDeadline),authorizationNonce:quote.authorizationNonce,quoteBlockNumber:origin.number,quoteBlockHash:origin.hash,authorizationSigner:ethers.getAddress(signer[0]),verifiedAt:Date.now()};

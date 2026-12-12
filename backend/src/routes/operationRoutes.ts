@@ -1,5 +1,6 @@
 import {OperationCompletionService,operationCompletionFailure} from '../services/operationCompletionService';
 import {OperationPreparationService,operationPreparationFailure} from '../services/operationPreparationService';
+import {OperationCancellationService,OperationCancellationError} from '../services/operationCancellationService';
 import {OperationReplacementError} from '../services/operationReplacementService';
 import {OperationReadinessError} from '../services/operationReadinessService';
 import {ClaimOperationService} from "../services/claimOperationService";
@@ -56,6 +57,20 @@ operationRouter.post("/orders/prepare",optionalOperator,async(req:AuthenticatedR
     const operation=await OrderActionService.prepare(req.user!.userId,orderId,intent,idempotencyKey,req.sessionProof);res.json({operation:OperationService.dto(operation)});
   }catch(error){operationPreparationFailure(res,error);}
 });
+operationRouter.post("/campaigns/:id/finalize/prepare",(req:AuthenticatedRequest,res)=>{
+  try{
+    const {idempotencyKey}=z.object({idempotencyKey:z.string().regex(/^[-A-Za-z0-9:_]{8,180}$/)}).strict().parse(req.body);
+    const operation=OperationPreparationService.finalizeCampaign(req.user!.userId,req.params.id,idempotencyKey,req.sessionProof);
+    res.json({operation});
+  }catch(error){operationPreparationFailure(res,error);}
+});
+operationRouter.post("/campaigns/:id/cancel/prepare",(req:AuthenticatedRequest,res)=>{
+  try{
+    const {idempotencyKey}=z.object({idempotencyKey:z.string().regex(/^[-A-Za-z0-9:_]{8,180}$/)}).strict().parse(req.body);
+    const operation=OperationPreparationService.cancelDraftCampaign(req.user!.userId,req.params.id,idempotencyKey,req.sessionProof);
+    res.json({operation});
+  }catch(error){operationPreparationFailure(res,error);}
+});
 // Recheck a prepared intent immediately before an explicit wallet signature.
 operationRouter.post("/:id/ready",optionalOperator,async(req:AuthenticatedRequest,res)=>{
   try{const result=await OperationService.ready(req.user!.userId,req.params.id,req.sessionProof);res.json({...result,operation:OperationService.dto(result.operation)});}
@@ -70,8 +85,18 @@ operationRouter.post("/:id/observe",optionalOperator,async(req:AuthenticatedRequ
   catch(error){if(error instanceof SessionError)res.status(error.status).json({error:'Session unavailable',code:error.code});else res.status(error instanceof OperationReplacementError&&error.status===503?503:409).json({error:'Transaction lineage requires verification',code:error instanceof OperationReplacementError?error.code:error instanceof z.ZodError?'OPERATION_REPLACEMENT_INPUT_INVALID':'OPERATION_REPLACEMENT_UNAVAILABLE'});}
 });
 operationRouter.post("/:id/expire",async(req:AuthenticatedRequest,res)=>{
-  try{z.object({}).strict().parse(req.body);res.json({operation:OperationService.dto(await BuyExpiryService.expire(req.user!.userId,req.params.id))});}
-  catch(error){res.status(409).json({error:error instanceof z.ZodError?"VALIDATION: expiry accepts no client financial state":error instanceof Error?error.message:"BUY expiry verification unavailable"});}
+  try{z.object({}).strict().parse(req.body);res.json({operation:OperationService.dto(await BuyExpiryService.expire(req.user!.userId,req.params.id,req.sessionProof))});}
+  catch(error){res.status(error instanceof SessionError?error.status:409).json({error:error instanceof z.ZodError?"VALIDATION: expiry accepts no client financial state":error instanceof Error?error.message:"BUY expiry verification unavailable"});}
+});
+operationRouter.post("/:id/cancel",optionalOperator,(req:AuthenticatedRequest,res)=>{
+  try{
+    const parsed=z.object({reason:z.enum(['USER_CANCELLED_UNSIGNED','CIRCLE_TERMINAL_NO_TXHASH']).optional()}).strict().parse(req.body??{});
+    res.json({operation:OperationCancellationService.cancelUnsigned(req.user!.userId,req.params.id,req.sessionProof,parsed.reason)});
+  }catch(error){
+    if(error instanceof SessionError||error instanceof OperationCancellationError||error instanceof OperationTrackingError){res.status(error.status).json({error:error.code,code:error.code});return;}
+    if(error instanceof z.ZodError){res.status(400).json({error:'OPERATION_CANCEL_INPUT_INVALID',code:'OPERATION_CANCEL_INPUT_INVALID'});return;}
+    res.status(503).json({error:'OPERATION_CANCEL_UNAVAILABLE',code:'OPERATION_CANCEL_UNAVAILABLE'});
+  }
 });
 operationRouter.post("/:id/replace",optionalOperator,async(req:AuthenticatedRequest,res)=>{
   try{const input=z.object({previousTxHash:z.string().regex(/^0x[0-9a-fA-F]{64}$/),txHash:z.string().regex(/^0x[0-9a-fA-F]{64}$/),rawOriginalTransaction:z.string().max(131074).optional()}).strict().parse(req.body);res.json({operation:OperationService.dto(await OperationReplacementService.replace(req.user!.userId,req.params.id,input.previousTxHash,input.txHash,input.rawOriginalTransaction,req.sessionProof))});}

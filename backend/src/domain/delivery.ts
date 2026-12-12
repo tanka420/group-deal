@@ -9,7 +9,7 @@ export interface LicenseInventoryRecord {
 export interface ResourceGrant {
   id:string; orderId:string; buyerAccountId:string; buyerPrincipal:string; productVersionId:string;
   licenseVersionId:string; resourceId:string; unitIndex:number; seatsPerUnit:number;
-  licenseKeyId?:string; state:"STAGED"|"ACTIVE"; activatedAt?:number; redeemedAt?:number;
+  licenseKeyId?:string; state:"STAGED"|"ACTIVE"|"CANCELLED"; activatedAt?:number; redeemedAt?:number;
 }
 export interface DeliveryProbe {
   id:string; sellerId:string; productVersionId:string; method:"FILE_LINK"|"LICENSE_KEY"|"WEBHOOK";
