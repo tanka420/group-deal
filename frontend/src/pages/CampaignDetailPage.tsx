@@ -1,6 +1,6 @@
 import {categoryLabel,dealSlug} from '../../../shared/marketplace.mjs';
 import { readAppRoute } from "../utils/appRoute";
-import React, { useState, useEffect, useRef } from "react";
+import React, { lazy, Suspense, useState, useEffect, useRef } from "react";
 import confetti from "canvas-confetti";
 import { ethers } from "ethers";
 import { useLanguage } from "../context/LanguageContext";
@@ -11,7 +11,7 @@ import { TxTrackerModal, TxStep } from "../components/TxTrackerModal";
 import { ShareModal } from "../components/ShareModal";
 import { CampaignLifecycleAction } from "../components/CampaignLifecycleAction";
 import {CampaignAmendmentHistory} from "../components/CampaignAmendments";
-import { FundingModal } from "../components/FundingModal";
+const FundingModal = lazy(() => import("../components/FundingModal").then(m => ({ default: m.FundingModal })));
 import { CheckoutIntent, checkoutKey, paymentLockKey, withCheckoutLock, purchaseBudget, assertPurchaseBudget, verifyArcCommitment, waitForIndexedOrder } from "../services/checkout";
 import { paymentError } from "../services/paymentSafety";
 import {observeBroadcast,TransactionOperation,operationRequest,broadcastCheckpoint,checkpointKey,localBroadcast,requireProjected,requireExpiredBuy} from "../services/transactionOperations";
@@ -407,7 +407,7 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
         </aside>
       </div>
 
-      <div className="deal-purchase-dock"><button type="button" className="btn btn-primary deal-mobile-join-cta" onClick={event=>openJoin(event.currentTarget)} disabled={isCommitting || !!blocked}><PriceDisplay amount={campaign.status==="FINALIZED"?campaign.finalClearingPrice||"":currentTier.price}/><span>{t("commitToBuy")}</span></button></div>
+      {!blocked && <div className="deal-purchase-dock"><button type="button" className="btn btn-primary deal-mobile-join-cta" onClick={event=>openJoin(event.currentTarget)} disabled={isCommitting || !!blocked}><PriceDisplay amount={campaign.status==="FINALIZED"?campaign.finalClearingPrice||"":currentTier.price}/><span>{t("commitToBuy")}</span></button></div>}
 
       {/* Pre-Tx Modal */}
       <PreTxModal
@@ -424,14 +424,14 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
         reviewNotice={joinNotice ? text("Đã tải lại deal sau đăng nhập. Kiểm tra giá, số lượng, license và đồng ý lại trước khi tiếp tục.", "The deal was refreshed after sign-in. Review the price, quantity and license and agree again before continuing.") : undefined}
       />
 
-      <FundingModal isOpen={Boolean(fundingIntent)} requiredUsdc={requiredFunding}
+      {Boolean(fundingIntent) && <Suspense fallback={null}><FundingModal isOpen={Boolean(fundingIntent)} requiredUsdc={requiredFunding}
         onClose={() => setFundingIntent(null)}
         onContinueCheckout={() => {
           if (!fundingIntent) return;
           const intent = fundingIntent;
           setFundingIntent(null);
           void handleConfirmPurchase({ quantity: intent.quantity, requireEarlySlot: intent.requireEarlySlot }, intent);
-        }} />
+        }} /></Suspense>}
 
       {/* Tx Tracker Modal */}
       <TxTrackerModal

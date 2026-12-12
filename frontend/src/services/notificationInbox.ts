@@ -18,6 +18,9 @@ function item(value:unknown,userId:string):InboxItem {
   const link=n.link==='#orders'&&source&&typeof orderId==='string'&&idPattern.test(orderId)?'#order-'+orderId:typeof n.link==="string"&&(/^(?:#orders|#seller|#operator)$/.test(n.link)||/^#(?:campaign|order)-[A-Za-z0-9_-]{1,180}$/.test(n.link)||/^#support-ticket-tkt_[a-f0-9-]{36}$/.test(n.link))?n.link:undefined;
   return {id:n.id,userId:n.userId,type:n.type,title:n.title,message:n.message,createdAt:n.createdAt,...(n.readAt!==undefined?{readAt:n.readAt}:{}),...(source?{source}:{}),...(translations?{translations}:{}),...(link?{link}:{})};
 }
+const inflightFetches=new Map<string,Promise<any>>();
+const recentFetches=new Map<string,{at:number;data:any}>();
+
 export function useNotificationInbox(token:string|null,userId:string|undefined){
   const [state,setState]=useState<{token:string|null;userId:string|undefined;rows:InboxItem[];unread:number;cursor:string|null}>({token:null,userId:undefined,rows:[],unread:0,cursor:null});
   const [pending,setPending]=useState(false),[error,setError]=useState(false);
@@ -25,10 +28,23 @@ export function useNotificationInbox(token:string|null,userId:string|undefined){
   const browsingOlder=useRef(false);
   const request=async(path:string,init:RequestInit={})=>{const controller=new AbortController();controllers.current.add(controller);const timeout=setTimeout(()=>controller.abort(),15000);try{const response=await fetch(path,{...init,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},signal:controller.signal});if(!response.ok)throw new Error("NOTIFICATION_REQUEST_FAILED");return await response.json();}finally{clearTimeout(timeout);controllers.current.delete(controller);}};
   const current=(ownEpoch:number)=>scope.current.token===token&&scope.current.userId===userId&&epoch.current===ownEpoch;
-  const load=async(cursor?:string)=>{
+  const load=async(cursor?:string,force=false)=>{
     if(!token||!userId||loading.current||reads.current.size)return;loading.current=true;setPending(true);const ownEpoch=epoch.current,ownRevision=revision.current;
     try{
-      const value=await request("/api/notifications?limit=20"+(cursor?"&cursor="+encodeURIComponent(cursor):""));
+      const path="/api/notifications?limit=20"+(cursor?"&cursor="+encodeURIComponent(cursor):"");
+      const cacheKey=userId+":"+token.slice(-12)+":"+path;
+      const cached=!force?recentFetches.get(cacheKey):undefined;
+      let value:any;
+      if(cached&&Date.now()-cached.at<4000){
+        value=cached.data;
+      }else{
+        let promise=!force?inflightFetches.get(cacheKey):undefined;
+        if(!promise){
+          promise=request(path).then(res=>{recentFetches.set(cacheKey,{at:Date.now(),data:res});return res;}).finally(()=>{inflightFetches.delete(cacheKey);});
+          inflightFetches.set(cacheKey,promise);
+        }
+        value=await promise;
+      }
       if(!Array.isArray(value.notifications)||value.notifications.length>100||!Number.isSafeInteger(value.unread)||value.unread<0)throw new Error("INVALID_PAGE");
       const rows=value.notifications.map((n:unknown)=>item(n,userId));if(new Set(rows.map((n:InboxItem)=>n.id)).size!==rows.length)throw new Error("INVALID_PAGE");
       const next=value.pagination?.nextCursor??null;if(next!==null&&(typeof next!=="string"||next.length>1024))throw new Error("INVALID_CURSOR");
@@ -38,7 +54,13 @@ export function useNotificationInbox(token:string|null,userId:string|undefined){
   };
   useEffect(()=>{
     epoch.current++;loading.current=false;reads.current.clear();revision.current++;browsingOlder.current=false;setError(false);setPending(false);
-    if(token&&userId){void load();const timer=setInterval(()=>{if(!browsingOlder.current)void load();},30000);return()=>{clearInterval(timer);epoch.current++;for(const controller of controllers.current)controller.abort();};}
+    if(token&&userId){
+      void load();
+      const poll=()=>{if(!browsingOlder.current&&document.visibilityState==="visible")void load();};
+      const timer=setInterval(poll,30000);
+      document.addEventListener("visibilitychange",poll);
+      return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",poll);epoch.current++;for(const controller of controllers.current)controller.abort();};
+    }
     return()=>{epoch.current++;for(const controller of controllers.current)controller.abort();};
   },[token,userId]);
   const markRead=async(n:InboxItem)=>{
@@ -47,11 +69,12 @@ export function useNotificationInbox(token:string|null,userId:string|undefined){
     try{
       const value=await request("/api/notifications/"+encodeURIComponent(n.id)+"/read",{method:"POST"}),confirmed=item(value.notification,userId);
       if(confirmed.id!==n.id||!confirmed.readAt)throw new Error("READ_UNCONFIRMED");
+      recentFetches.clear();
       if(current(ownEpoch)){revision.current++;setState(previous=>{if(previous.token!==token||previous.userId!==userId)return previous;const wasUnread=previous.rows.some(p=>p.id===n.id&&!p.readAt);return {...previous,rows:previous.rows.map(p=>p.id===n.id?confirmed:p),unread:Math.max(0,previous.unread-(wasUnread?1:0))};});setError(false);}
     }catch{if(current(ownEpoch))setError(true);return false;}
     finally{if(current(ownEpoch))reads.current.delete(n.id);}
     return current(ownEpoch);
   };
   const visible=state.token===token&&state.userId===userId?state:{rows:[],unread:0,cursor:null};
-  return {...visible,pending,error,reload:()=>load(),more:()=>visible.cursor?load(visible.cursor):Promise.resolve(),markRead};
+  return {...visible,pending,error,reload:()=>load(undefined,true),more:()=>visible.cursor?load(visible.cursor,true):Promise.resolve(),markRead};
 }

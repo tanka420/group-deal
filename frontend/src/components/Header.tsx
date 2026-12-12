@@ -2,7 +2,7 @@ import {useAccountHandle} from '../hooks/useAccountHandle';
 import {Wallet,Settings,LifeBuoy} from 'lucide-react';
 import { PrimaryNavigation } from "./PrimaryNavigation";
 import { Menu } from "lucide-react";
-import React, { useState, useRef, useEffect } from "react";
+import React, { lazy, Suspense, useState, useRef, useEffect } from "react";
 import { useLanguage } from "../context/LanguageContext";
 import { useAuth } from "../context/AuthContext";
 import { useWeb3 } from "../context/Web3Context";
@@ -24,7 +24,7 @@ import {
   Users,
 } from "lucide-react";
 
-import { FundingModal } from "./FundingModal";
+const FundingModal = lazy(() => import("./FundingModal").then(m => ({ default: m.FundingModal })));
 import { revealFocus } from "../utils/focus";
 import { authErrorMessage } from "../services/authPresentation";
 import { messageText, uiMessage, type UiMessage } from "../utils/uiMessage";
@@ -374,7 +374,7 @@ export const Header: React.FC<HeaderProps> = ({
         {sessionNotice==="UNAVAILABLE"&&<button className="btn btn-sm btn-secondary" onClick={()=>void refreshUser()}>{language==="en"?"Retry session check":"Kiểm tra lại phiên"}</button>}
       </div>}
 
-      <FundingModal isOpen={isFundingModalOpen} onClose={() => setIsFundingModalOpen(false)} />
+      {isFundingModalOpen && <Suspense fallback={null}><FundingModal isOpen={isFundingModalOpen} onClose={() => setIsFundingModalOpen(false)} /></Suspense>}
     </header>
   );
 };

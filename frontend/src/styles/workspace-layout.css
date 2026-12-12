@@ -159,15 +159,7 @@
  .seller-create-layout .wizard-main > .glass-card { padding: 16px; }
  .draft-preview-dialog.ui-dialog { width: calc(100vw - 24px); padding: 20px; }
 }
-/* Thin scrollbars keep a stable gutter and follow the existing text token. */
-* { --scrollbar-thumb: transparent; }
-*:hover { --scrollbar-thumb: color-mix(in srgb, var(--text-primary) 16%, transparent); }
-.is-scrolling { --scrollbar-thumb: color-mix(in srgb, var(--text-primary) 28%, transparent); }
-::-webkit-scrollbar { width: 4px; height: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text-primary) 40%, transparent); }
-@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: transparent transparent; } *:hover { scrollbar-color: color-mix(in srgb, var(--text-primary) 18%, transparent) transparent; } }
+/* Retain native browser scrollbars for accessible scrolling across workspaces. */
 .product-media-editor { display:grid; gap:20px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:24px; margin-block:24px; min-width:0; }
 .product-media-editor h4,.product-media-editor p { margin:0; }
 .product-media-editor h4 { margin-bottom:8px; }

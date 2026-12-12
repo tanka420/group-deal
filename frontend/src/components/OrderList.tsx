@@ -35,7 +35,7 @@ export function OrderList({orders,pagination,page,pending,onPrevious,onNext}:{or
     <span className="badge">{deliveryStatusText(o.deliveryStatus,language)}</span>
     <div className="order-row-actions"><p>{text('Tiền hàng đã cam kết: ','Goods committed: ')}<strong>{gross===null?text('Chưa xác minh','Unverified'):gross+' USDC'}</strong></p><p>{text('Còn có thể rút: ','Remaining claimable: ')}<strong>{amounts.remaining===null?text('Chưa xác minh','Unverified'):displayUSDC(amounts.remaining)+' USDC'}</strong></p><a className="btn btn-secondary" href={href(o.id)}>{o.deliveryStatus==='DELIVERED'?text('Nhận sản phẩm','Receive product'):text('Xem đơn','View order')}</a></div>
    </article>;})}
-   {!matching.length&&<p className="catalog-state">{text('Không có đơn phù hợp với điều kiện này.','No orders match these conditions.')}</p>}
+   {!matching.length&&<div className="catalog-state"><p>{text('Không có đơn phù hợp với điều kiện này.','No orders match these conditions.')}</p><a className="btn btn-primary" href="/explore">{text('Khám phá các deal đang mở','Explore open deals')}</a></div>}
   </div>
   <ListPagination page={page} nextCursor={pagination.nextCursor} total={pagination.total} pending={pending} onPrevious={onPrevious} onNext={onNext}/>
 

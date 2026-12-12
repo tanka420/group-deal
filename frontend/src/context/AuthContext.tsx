@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useLayoutEffect, useCallback, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useState } from "react";
 import type { W3SSdk } from "@circle-fin/w3s-pw-web-sdk";
 import { ethers } from "ethers";
 import {readUser,readSession,AppSession} from "../services/appSession";
@@ -631,33 +631,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
     throw new Error("SELLER_PROFILE_INTENT_REQUIRED");
   };
 
+  const value = useMemo<AuthContextType>(() => ({
+    realm,user,demoOperationsReviewer,
+    token,
+    isLoading,
+    circleReady,circleInitState,prepareCircle,
+    circleProgress,
+    circleWalletSyncing,
+    circleWalletError,
+    circleWalletChoices,circleWalletChoiceUnknown,selectInitialCircleWallet,
+    retryCircleWallet,
+    circleCredentials,
+    circleLoginEmail,
+    requestOtp,
+    verifyOtp,
+    reauthenticateCircle,
+    executeCircleChallenge,
+    executeCircleMessageChallenge,
+    getSessionEpoch,loginWithWallet,
+    linkExternalWallet,
+    setupSellerProfile,
+    logout,
+    logoutState,sessionNotice,endConfirmedSession,
+    refreshUser,
+  }), [
+    realm,user,demoOperationsReviewer,token,isLoading,circleReady,circleInitState,prepareCircle,
+    circleProgress,circleWalletSyncing,circleWalletError,circleWalletChoices,circleWalletChoiceUnknown,
+    circleCredentials,circleLoginEmail,getSessionEpoch,logoutState,sessionNotice,
+  ]);
+
   return (
-    <AuthContext.Provider
-      value={{
-        realm,user,demoOperationsReviewer,
-        token,
-        isLoading,
-        circleReady,circleInitState,prepareCircle,
-        circleProgress,
-        circleWalletSyncing,
-        circleWalletError,
-        circleWalletChoices,circleWalletChoiceUnknown,selectInitialCircleWallet,
-        retryCircleWallet,
-        circleCredentials,
-        circleLoginEmail,
-        requestOtp,
-        verifyOtp,
-        reauthenticateCircle,
-        executeCircleChallenge,
-        executeCircleMessageChallenge,
-        getSessionEpoch,loginWithWallet,
-        linkExternalWallet,
-        setupSellerProfile,
-        logout,
-        logoutState,sessionNotice,endConfirmedSession,
-        refreshUser,
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

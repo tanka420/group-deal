@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ethers } from "ethers";
 import { useAuth } from "./AuthContext";
 import { useExternalWallet } from "./ExternalWalletContext";
@@ -121,13 +121,23 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
   const externalIdentityRef=useRef(external);externalIdentityRef.current=external;
   const externalStopped=()=>new UiError(uiMessage('Đã dừng trước khi mở ví. Giữ yêu cầu để kiểm tra lại.','Stopped before opening the wallet. Keep the request for review.'));
   const stopExternalFeeReview=()=>{const pending=externalFeePending.current;externalFeePending.current=null;setExternalFeeRequest(null);pending?.reject(externalStopped());};
-  useEffect(()=>{const timer=window.setInterval(()=>{try{externalFeePending.current?.request.assertCurrent();}catch{stopExternalFeeReview();}},250);return()=>{window.clearInterval(timer);const pending=externalFeePending.current;externalFeePending.current=null;pending?.reject(externalStopped());};},[]);
+  useEffect(()=>{
+    if(!externalFeeRequest)return;
+    const timer=window.setInterval(()=>{try{externalFeePending.current?.request.assertCurrent();}catch{stopExternalFeeReview();}},250);
+    return()=>{window.clearInterval(timer);};
+  },[externalFeeRequest]);
+  useEffect(()=>()=>{const pending=externalFeePending.current;externalFeePending.current=null;pending?.reject(externalStopped());},[]);
   useEffect(()=>{if(externalFeePending.current)try{externalFeePending.current.request.assertCurrent();}catch{stopExternalFeeReview();}},[user?.id,user?.activeWallet,token,walletMode,external.address,external.connected]);
   const approveExternalFee=(budget:CallBudget)=>{const pending=externalFeePending.current;if(!pending)return;try{pending.request.assertCurrent();assertReviewedCallBudget(budget,pending.request);}catch{stopExternalFeeReview();return;}externalFeePending.current=null;setExternalFeeRequest(null);pending.resolve(budget);};
   const circleIdentityRef=useRef({walletId:user?.circleWallet?.walletId,userToken:circleCredentials?.userToken,walletMode});
   circleIdentityRef.current={walletId:user?.circleWallet?.walletId,userToken:circleCredentials?.userToken,walletMode};
   const stopCircleFeeReview=()=>{const pending=circleFeePending.current;circleFeePending.current=null;setCircleFeeRequest(null);pending?.reject(new CircleFeeReviewError('CIRCLE_FEE_CANCELLED'));};
-  useEffect(()=>{const timer=window.setInterval(()=>{try{circleFeePending.current?.request.assertCurrent();}catch{stopCircleFeeReview();}},250);return()=>{window.clearInterval(timer);const pending=circleFeePending.current;circleFeePending.current=null;pending?.reject(new CircleFeeReviewError('CIRCLE_FEE_CANCELLED'));};},[]);
+  useEffect(()=>{
+    if(!circleFeeRequest)return;
+    const timer=window.setInterval(()=>{try{circleFeePending.current?.request.assertCurrent();}catch{stopCircleFeeReview();}},250);
+    return()=>{window.clearInterval(timer);};
+  },[circleFeeRequest]);
+  useEffect(()=>()=>{const pending=circleFeePending.current;circleFeePending.current=null;pending?.reject(new CircleFeeReviewError('CIRCLE_FEE_CANCELLED'));},[]);
   useEffect(()=>{if(circleFeePending.current)try{circleFeePending.current.request.assertCurrent();}catch{stopCircleFeeReview();}},[user?.id,user?.activeWallet,user?.circleWallet?.walletId,token,circleCredentials?.userToken,walletMode]);
   const reviewCircleFee=(request:CircleFeeRequest)=>new Promise<CircleFeeBudget>((resolve,reject)=>{if(circleFeePending.current){reject(new CircleFeeReviewError('CIRCLE_FEE_BUSY'));return;}circleFeePending.current={request,resolve,reject};setCircleFeeRequest(request);});
   const approveCircleFee=(budget:CircleFeeBudget)=>{const pending=circleFeePending.current;if(!pending)return;try{pending.request.assertCurrent();assertCircleFeeBudget(budget,pending.request);}catch{stopCircleFeeReview();return;}circleFeePending.current=null;setCircleFeeRequest(null);pending.resolve(budget);};
@@ -311,9 +321,12 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     balanceEpochRef.current += 1;
     setUsdcBalance(null);
+    if (!account) return () => { balanceEpochRef.current += 1; };
     void refreshBalance();
-    const interval = window.setInterval(() => void refreshBalance(), 10000);
-    return () => { balanceEpochRef.current += 1; window.clearInterval(interval); };
+    const poll = () => { if (document.visibilityState === "visible") void refreshBalance(); };
+    const interval = window.setInterval(poll, 10000);
+    document.addEventListener("visibilitychange", poll);
+    return () => { balanceEpochRef.current += 1; window.clearInterval(interval); document.removeEventListener("visibilitychange", poll); };
   }, [account, walletMode, refreshBalance]);
 
   const connectExternalWallet = async (): Promise<string> => {
@@ -795,42 +808,45 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
+  const web3Value = useMemo<Web3ContextType>(() => ({
+    account,
+    chainId,
+    usdcBalance,
+    balanceError,
+    balanceLoading,
+    isConnecting,
+    hubAddress,
+    usdcAddress,
+    walletMode,
+    externalWalletConfigured: external.configured,
+    externalSignerReady,
+    reconnectExternalWallet,
+    loginWithExternalWallet,
+    connectExternalWallet,
+    getExternalSigner,
+    switchToCircleWallet,
+    createCampaignOnchain,
+    recordDeliveryOnchain,
+    broadcastPreparedOperation,
+    commitToBuyOnchain,
+    recoverCircleOperation,
+    continueCircleOperation,
+    preflightPreparedOperation,
+    claimBuyerFundsOnchain,
+    claimSellerProceedsOnchain,
+    confirmReceiptOnchain,
+    openDisputeOnchain,
+    claimDeliveryBreachOnchain,
+    settleUndisputedOrderOnchain,
+    resolveDisputeOnchain,
+    refreshBalance,
+  }), [
+    account,chainId,usdcBalance,balanceError,balanceLoading,isConnecting,
+    hubAddress,usdcAddress,walletMode,external.configured,externalSignerReady,refreshBalance,
+  ]);
+
   return (
-    <Web3Context.Provider
-      value={{
-        account,
-        chainId,
-        usdcBalance,
-        balanceError,
-        balanceLoading,
-        isConnecting,
-        hubAddress,
-        usdcAddress,
-        walletMode,
-        externalWalletConfigured: external.configured,
-        externalSignerReady,
-        reconnectExternalWallet,
-        loginWithExternalWallet,
-        connectExternalWallet,
-        getExternalSigner,
-        switchToCircleWallet,
-        createCampaignOnchain,
-        recordDeliveryOnchain,
-        broadcastPreparedOperation,
-        commitToBuyOnchain,
-        recoverCircleOperation,
-        continueCircleOperation,
-        preflightPreparedOperation,
-        claimBuyerFundsOnchain,
-        claimSellerProceedsOnchain,
-        confirmReceiptOnchain,
-        openDisputeOnchain,
-        claimDeliveryBreachOnchain,
-        settleUndisputedOrderOnchain,
-        resolveDisputeOnchain,
-        refreshBalance,
-      }}
-    >
+    <Web3Context.Provider value={web3Value}>
       {children}
       {externalFeeRequest&&<ExternalFeeReviewModal key={externalFeeRequest.id} request={externalFeeRequest} onApprove={approveExternalFee} onCancel={stopExternalFeeReview}/>}
       {circleFeeRequest&&<CircleFeeReviewModal key={circleFeeRequest.id} request={circleFeeRequest} onApprove={approveCircleFee} onCancel={stopCircleFeeReview}/>}

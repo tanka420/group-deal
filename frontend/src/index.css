@@ -804,7 +804,9 @@ img { max-width: 100%; }
   .modal-content { padding: 1.25rem; max-height: calc(100dvh - 1.5rem); }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  html { scroll-behavior: auto; }
+  .animate-spin, .loading-spinner { animation: none; }
+  .btn, .catalog-deal, .nav-item, .skip-link { transition: none; }
 }
 
 @media (max-width: 992px) {

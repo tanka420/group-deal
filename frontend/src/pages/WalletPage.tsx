@@ -3,7 +3,7 @@ import {TransactionHistory} from '../components/TransactionHistory';
 import {useCursorPage} from '../hooks/useCursorPage';
 import {ListPagination} from '../components/ListPagination';
 import {dateTime} from '../utils/dateTime';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ethers} from 'ethers';
 import {ArrowDownLeft,ArrowUpRight,Coins,RefreshCw} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
@@ -15,7 +15,7 @@ import {DialogSurface} from '../components/DialogSurface';
 import {WalletFlowReview} from '../components/WalletFlowReview';
 import {SignedOutPage} from '../components/SignedOutPage';
 import {WalletReceive} from '../components/WalletReceive';
-import {FundingModal} from '../components/FundingModal';
+const FundingModal=lazy(()=>import('../components/FundingModal').then(m=>({default:m.FundingModal})));
 import {ARC_WALLET_TOKENS,parseWalletAmount,formatWalletAmount,type ArcWalletToken} from '../../../shared/arcWallet.mjs';
 import {WalletUiError,readWalletOperation,walletRequest,walletError,walletState,type WalletOperation,type WalletBalances} from '../services/walletFlow';
 import '../styles/wallet.css';
@@ -67,7 +67,7 @@ export function WalletPage({onOpenAuth}:{onOpenAuth:()=>void}){
   </>}</section></div>
   {user&&token&&<details className="glass-card wallet-management"><summary>{text('Ví liên kết và ví đang chọn','Linked and selected wallets')}</summary><WalletManager key={user.id} token={token} userId={user.id} embedded/></details>}
   {receive&&account&&<WalletReceive key={account} account={account} returnFocus={()=>receiveButton.current} onClose={()=>setReceive(false)}/>}
-  {funding&&<FundingModal isOpen={funding} onClose={()=>{setFunding(false);if(usable)void load();}}/>}
+  {funding&&<Suspense fallback={null}><FundingModal isOpen={funding} onClose={()=>{setFunding(false);if(usable)void load();}}/></Suspense>}
   {send&&<DialogSurface label={text('Gửi USDC','Send USDC')} returnFocus={()=>sendButton.current} onClose={()=>{if(!quoting)setSend(false);}}><h2>{text('Gửi USDC','Send USDC')}</h2><p className="muted">Arc Testnet</p><form className="wallet-send-form" noValidate onSubmit={e=>{e.preventDefault();void quote();}}><label className="wallet-field" htmlFor="wallet-send-recipient">{text('Địa chỉ người nhận','Recipient address')}<input className="form-input font-mono" ref={recipientInput} id="wallet-send-recipient" value={recipient} aria-invalid={!!recipientError} aria-describedby={recipientError?"wallet-send-recipient-error":undefined} onChange={e=>{setRecipient(e.target.value);setSendFields(v=>({...v,recipient:undefined}));setSendError('');}} maxLength={42} autoComplete="off" spellCheck={false} disabled={quoting} required/></label>{recipientError&&<p role="alert" id="wallet-send-recipient-error" className="wallet-error">{recipientError}</p>}<label className="wallet-field" htmlFor="wallet-send-amount">{text('Số lượng USDC','USDC amount')}<input className="form-input" ref={sendAmountInput} id="wallet-send-amount" value={sendAmount} aria-invalid={!!amountError} aria-describedby={amountError?"wallet-send-amount-hint wallet-send-amount-error":"wallet-send-amount-hint"} onChange={e=>{setSendAmount(e.target.value);setSendFields(v=>({...v,amount:undefined}));setSendError('');}} inputMode="decimal" placeholder="0.00" maxLength={80} autoComplete="off" disabled={quoting} required/></label>{amountError&&<p role="alert" id="wallet-send-amount-error" className="wallet-error">{amountError}</p>}<p className="muted" id="wallet-send-amount-hint">{text('Tối đa 6 số thập phân; dùng dấu chấm. Xem lại địa chỉ, số tiền và phí trước khi ký.','Up to 6 decimals; use a decimal point. Review the address, amount and fee before signing.')}</p>{sendError&&<p role="alert" className="wallet-error">{sendError}</p>}<button className="btn btn-primary" type="submit" disabled={quoting}>{quoting?text('Đang kiểm tra…','Checking…'):text('Kiểm tra giao dịch','Review transfer')}</button></form></DialogSurface>}
   {review&&<WalletFlowReview key={review.id+':'+user?.id+':'+account} initial={review} preview={reviewPreview} returnFocus={reviewPreview?()=>sendButton.current:undefined} onChange={remember} onOpenAuth={onOpenAuth} onClose={()=>{setReview(null);if(usable)void load();}}/>}
   {usable&&<WalletSwap key={user!.id+':'+account+':'+token} open={swap} balance={balance} onClose={()=>setSwap(false)} onChange={remember}/>}

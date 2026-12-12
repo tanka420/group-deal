@@ -2,24 +2,24 @@ import {usePageScroll} from './hooks/usePageScroll';
 import type {CursorPageState} from './hooks/useCursorPage';
 import {SiteFooter} from './components/SiteFooter';
 
-import {AdminWorkspace} from './components/AdminWorkspace';
-import {AdminHeader} from './components/AdminHeader';
-
-import React, { lazy, useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { LanguageProvider } from "./context/LanguageContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { Web3Provider } from "./context/Web3Context";
 import { Header } from "./components/Header";
-import { AuthModal } from "./components/AuthModal";
 import { useWeb3 } from "./context/Web3Context";
-import { SellerRegisterModal } from "./components/SellerRegisterModal";
 import { ExplorePage } from "./pages/ExplorePage";
 import { HomePage } from "./pages/HomePage";
 import { DeferredPage } from "./components/DeferredPage";
 import { readAppRoute, routePath, navigateApp, migrateLegacyRoute, parseAppHash, parseAppPath, operatorDealHash, type AppRoute } from "./utils/appRoute";
-import { Store, Sparkles, Lock, ArrowRight } from "lucide-react";
+import { Store, Sparkles } from "lucide-react";
 import { useLanguage } from "./context/LanguageContext";
 import { focusPageElement, revealFocus } from "./utils/focus";
+
+const AdminWorkspace = lazy(() => import('./components/AdminWorkspace').then(m => ({ default: m.AdminWorkspace })));
+const AdminHeader = lazy(() => import('./components/AdminHeader').then(m => ({ default: m.AdminHeader })));
+const AuthModal = lazy(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
+const SellerRegisterModal = lazy(() => import('./components/SellerRegisterModal').then(m => ({ default: m.SellerRegisterModal })));
 
 const PolicyPage = lazy(() => import('./pages/PolicyPage').then(module => ({default:module.PolicyPage})));
 const CampaignDetailPage = lazy(() => import("./pages/CampaignDetailPage").then(module => ({ default: module.CampaignDetailPage })));
@@ -98,6 +98,26 @@ const MainApp: React.FC = () => {
     if (route.kind === "not-found") focusPageElement(document.getElementById("route-not-found-heading"));
   }, [route.kind]);
 
+  useEffect(() => {
+    const en = language === "en";
+    const suffix = "GroupDeal · Arc Testnet";
+    let pageTitle = en ? "Digital Group Buying" : "Mua Chung Sản Phẩm Số";
+    if (route.kind === "not-found") pageTitle = en ? "Page Not Found" : "Không tìm thấy trang";
+    else if (selectedSellerId) pageTitle = en ? "Seller Profile" : "Hồ sơ người bán";
+    else if (selectedCampaignId) pageTitle = en ? "Deal Details" : "Chi tiết deal";
+    else if (route.kind === "policy") pageTitle = en ? "Policies & Guide" : "Chính sách & Hướng dẫn";
+    else if (currentTab === "explore") pageTitle = en ? "Explore Deals" : "Khám phá deal";
+    else if (currentTab === "orders") pageTitle = en ? "My Orders" : "Đơn hàng của tôi";
+    else if (currentTab === "wallet") pageTitle = en ? "My Wallet" : "Ví của tôi";
+    else if (currentTab === "account") pageTitle = en ? "Account Settings" : "Cài đặt tài khoản";
+    else if (currentTab === "notifications") pageTitle = en ? "Notifications" : "Thông báo";
+    else if (currentTab === "support" || currentTab.startsWith("support-")) pageTitle = en ? "Support" : "Hỗ trợ";
+    else if (currentTab === "seller") pageTitle = en ? "Seller Studio" : "Kênh người bán";
+    else if (currentTab === "operator") pageTitle = en ? "Operator Portal" : "Cổng vận hành";
+    else if (currentTab === "docs") pageTitle = en ? "Integration Docs" : "Tài liệu tích hợp";
+    document.title = `${pageTitle} | ${suffix}`;
+  }, [language, route.kind, currentTab, selectedCampaignId, selectedSellerId]);
+
   const navigate = (hash: string) => {
     navigateApp(hash);
   };
@@ -110,8 +130,8 @@ const MainApp: React.FC = () => {
   return (
     <div className={'app-container'+(['seller','operator'].includes(currentTab)?' workspace-app':' storefront-app')}>
       <a className="skip-link" href="#main-content" onClick={event=>{event.preventDefault();focusPageElement(document.getElementById("main-content"));}}>{language==="en"?"Skip to main content":"Đến nội dung chính"}</a>
-      <AuthModal isOpen={isAuthOpen} onClose={closeAuth}/>
-      {currentTab==='operator'?<AdminHeader/>:<Header
+      {isAuthOpen && <Suspense fallback={null}><AuthModal isOpen={isAuthOpen} onClose={closeAuth}/></Suspense>}
+      {currentTab==='operator'?<Suspense fallback={null}><AdminHeader/></Suspense>:<Header
         currentTab={currentTab}
         onTabChange={handleTabChange}
         onOpenSellerRegistration={() => setIsSellerModalOpen(true)}
@@ -189,14 +209,14 @@ const MainApp: React.FC = () => {
       </main>
 
       {/* Seller Registration Modal */}
-      <SellerRegisterModal
+      {isSellerModalOpen && <Suspense fallback={null}><SellerRegisterModal
         isOpen={isSellerModalOpen}
         onClose={() => setIsSellerModalOpen(false)}
         onSuccess={() => {
           setIsSellerModalOpen(false);
           handleTabChange("seller");
         }}
-      />
+      /></Suspense>}
 
       <SiteFooter compact={['seller','operator'].includes(currentTab)}/>
     </div>

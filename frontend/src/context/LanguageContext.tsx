@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useCallback, useContext, useMemo, useState, useEffect } from "react";
 import { Language, translations } from "../utils/i18n";
 
 interface LanguageContextType {
@@ -17,21 +17,22 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     document.documentElement.lang=language;
-    document.title=language==='en'?'GroupDeal | Digital Group Buying on Arc Testnet':'GroupDeal | Mua Chung Sản Phẩm Số trên Arc Testnet';
   }, [language]);
 
-  const handleSetLang = (lang: Language) => {
+  const handleSetLang = useCallback((lang: Language) => {
     setLanguage(lang);
     try{localStorage.setItem("groupdeal_lang", lang);}catch{}
-  };
+  }, []);
 
-  const t = (key: keyof typeof translations.vi): string => {
+  const t = useCallback((key: keyof typeof translations.vi): string => {
     const dict = translations[language] || translations.vi;
     return dict[key] || translations.vi[key] || (key as string);
-  };
+  }, [language]);
+
+  const value = useMemo(() => ({ language, setLanguage: handleSetLang, t }), [language, handleSetLang, t]);
 
   return (
-    <LanguageContext.Provider value={{ language, setLanguage: handleSetLang, t }}>
+    <LanguageContext.Provider value={value}>
       {children}
     </LanguageContext.Provider>
   );

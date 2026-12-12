@@ -18,6 +18,8 @@ export function ExplorePage({onSelectCampaign}:{onSelectCampaign:(id:string)=>vo
  const [compact,setCompact]=useState(()=>window.matchMedia('(max-width:768px)').matches),[drawerOpen,setDrawerOpen]=useState(false),[failedImages,setFailedImages]=useState<string[]>([]);
  const [priceError,setPriceError]=useState<ReturnType<typeof catalogPriceError>>(null);
  const generation=useRef(0),request=useRef<AbortController|null>(null),busy=useRef(false),seenCursors=useRef(new Set<string>()),dialog=useRef<HTMLDialogElement>(null),filterHeading=useRef<HTMLHeadingElement>(null),alert=useRef<HTMLParagraphElement>(null);
+ const hubAddressRef=useRef(hubAddress),loadedHubRef=useRef<string|null>(null);
+ hubAddressRef.current=hubAddress;
  useEffect(()=>{const sync=()=>{const next=readCatalogPreference();setFilters(current=>JSON.stringify(current)===JSON.stringify(next)?current:next);setDraft(next);setDrawerOpen(false);};window.addEventListener('popstate',sync);window.addEventListener('groupdeal:navigate',sync);return()=>{window.removeEventListener('popstate',sync);window.removeEventListener('groupdeal:navigate',sync);};},[]);
  useEffect(()=>{const media=window.matchMedia('(max-width:768px)'),change=()=>{setCompact(media.matches);setDrawerOpen(false);};media.addEventListener('change',change);return()=>media.removeEventListener('change',change);},[]);
  useLayoutEffect(()=>{
@@ -29,9 +31,12 @@ export function ExplorePage({onSelectCampaign}:{onSelectCampaign:(id:string)=>vo
  },[drawerOpen,compact]);
  useEffect(()=>{
   const current=++generation.current,controller=new AbortController();request.current?.abort();request.current=controller;busy.current=true;seenCursors.current.clear();setView(initial);setFailedImages([]);saveCatalogPreference(filters);
-  void getCatalog(filters,null,controller.signal,hubAddress||undefined).then(page=>{if(current===generation.current&&!controller.signal.aborted)setView({phase:'READY',page,more:false,moreError:false,limited:false});}).catch(error=>{if(current===generation.current&&!controller.signal.aborted)setView({...initial,phase:'ERROR',limited:error instanceof CatalogUnavailable&&error.status===429});}).finally(()=>{if(current===generation.current)busy.current=false;});
+  void getCatalog(filters,null,controller.signal,hubAddressRef.current||undefined).then(page=>{if(current===generation.current&&!controller.signal.aborted){loadedHubRef.current=page.hubAddress.toLowerCase();setView({phase:'READY',page,more:false,moreError:false,limited:false});}}).catch(error=>{if(current===generation.current&&!controller.signal.aborted)setView({...initial,phase:'ERROR',limited:error instanceof CatalogUnavailable&&error.status===429});}).finally(()=>{if(current===generation.current)busy.current=false;});
   return()=>{generation.current++;controller.abort();request.current?.abort();busy.current=false;};
- },[filters,revision,hubAddress]);
+ },[filters,revision]);
+ useEffect(()=>{
+  if(hubAddress&&loadedHubRef.current&&loadedHubRef.current!==hubAddress.toLowerCase())setRevision(v=>v+1);
+ },[hubAddress]);
  useEffect(()=>{if(view.phase==='ERROR')focusPageElement(alert.current);},[view.phase]);
  const commit=(next:CatalogFilters)=>{setFilters(next);setDraft(next);setPriceError(null);setDrawerOpen(false);navigateApp(catalogHref(next));};
  const apply=()=>{const error=catalogPriceError(draft);setPriceError(error);if(error){document.getElementById(error==='maxPrice'?'catalog-max-price':'catalog-min-price')?.focus();return;}commit(catalogFilters(draft));};

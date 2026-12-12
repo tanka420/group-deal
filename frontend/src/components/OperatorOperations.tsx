@@ -26,8 +26,8 @@ export function OperatorOperations({token,userId}:{token:string;userId:string}){
    try{const response=await fetch('/api/operator/operations-health',{headers:{Authorization:'Bearer '+token},signal:controller.signal,cache:'no-store'});if(!response.ok&&response.status!==503)throw Error('OPERATIONAL_UNAVAILABLE');const report=parse(await response.json());if(alive.current&&epoch.current===owned){setView(report);setError(false);}}
    catch{if(alive.current&&epoch.current===owned){setView(null);setError(true);}}
    finally{clearTimeout(timeout);if(epoch.current===owned){busy.current=false;if(alive.current)setPending(false);}}
-  };reload.current=()=>void load();void load();const timer=setInterval(()=>void load(),15000);
-  return()=>{alive.current=false;epoch.current++;clearInterval(timer);active.current?.abort();};
+  };reload.current=()=>void load();void load();const poll=()=>{if(document.visibilityState==='visible')void load();};const timer=setInterval(poll,15000);document.addEventListener('visibilitychange',poll);
+  return()=>{alive.current=false;epoch.current++;clearInterval(timer);document.removeEventListener('visibilitychange',poll);active.current?.abort();};
  },[token,userId]);
  const stale=!!view&&(Date.now()<view.observedAt-30000||Date.now()-view.observedAt>60000),status=view?(stale?(en?'Observation is stale':'Quan sát đã cũ'):view.status==='OBSERVED'?(en?'Observed':'Đã quan sát'):view.status==='UNAVAILABLE'?(en?'Unavailable':'Chưa đọc được'):(en?'Needs attention':'Cần kiểm tra')):'—';
  return <section aria-labelledby="operations-heading" className="ui-stack">

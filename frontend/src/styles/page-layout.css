@@ -21,7 +21,7 @@
 .information-section { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(0, 2fr); gap: 48px; align-items: start; }
 .information-section + .information-section { border-top: 1px solid var(--border-subtle); margin-top: 36px; padding-top: 32px; }
 .information-page .information-section h2 { margin: 0; font-size: 21px; font-weight: 600; line-height: 1.45; scroll-margin-top: calc(var(--app-header-height, 84px) + 24px); }
-.information-section-content { min-width: 0; font-size: 16px; line-height: 1.85; color: var(--text-secondary); }
+.information-section-content { min-width: 0; max-width: 72ch; font-size: 16px; line-height: 1.85; color: var(--text-secondary); }
 .information-page .information-section-content p { margin: 0; }
 .information-page .information-section-content p + p { margin-top: 16px; }
 .information-section-content :is(ul, ol) { margin: 0; padding-left: 24px; }
@@ -43,5 +43,6 @@
  .information-section-content { font-size: 15px; line-height: 1.85; }
 }
 
+.app-footer nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .developer-docs .integration-steps { margin: 16px 0 0; padding-left: 24px; }
 .developer-docs .integration-steps li + li { margin-top: 16px; }

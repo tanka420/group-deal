@@ -24,7 +24,6 @@
     "@circle-fin/app-kit": "^1.15.3",
     "@circle-fin/w3s-pw-web-sdk": "^1.1.11",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@fontsource-variable/plus-jakarta-sans": "5.3.0",
     "@reown/appkit": "^1.8.24",
     "@reown/appkit-adapter-ethers": "^1.8.24",
     "canvas-confetti": "^1.9.3",

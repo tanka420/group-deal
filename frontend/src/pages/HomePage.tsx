@@ -1,5 +1,5 @@
 import {categoryLabel,dealSlug} from '../../../shared/marketplace.mjs';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,Users,ShieldCheck,Layers,PlayCircle,PackageCheck} from 'lucide-react';
 import {useLanguage} from '../context/LanguageContext';
 import {useWeb3} from '../context/Web3Context';
@@ -12,22 +12,28 @@ export function HomePage({onSelectCampaign}:{onSelectCampaign:(id:string)=>void}
  const [page,setPage]=useState<CatalogPage|null>(null),[categories,setCategories]=useState<CatalogPage['categories']>([]);
  const [category,setCategory]=useState(''),[cursor,setCursor]=useState<string|null>(null),[revision,setRevision]=useState(0);
  const [phase,setPhase]=useState<'loading'|'ready'|'error'|'more'|'more-error'>('loading'),[failed,setFailed]=useState<string[]>([]);
+ const hubAddressRef=useRef(hubAddress),loadedHubRef=useRef<string|null>(null);
+ hubAddressRef.current=hubAddress;
  useEffect(()=>{
   const controller=new AbortController();setPhase(cursor?'more':'loading');if(!cursor)setPage(null);
-  void getCatalog({...defaultCatalogFilters,category},cursor,controller.signal,hubAddress||undefined).then(result=>{
+  void getCatalog({...defaultCatalogFilters,category},cursor,controller.signal,hubAddressRef.current||undefined).then(result=>{
    if(controller.signal.aborted)return;
+   loadedHubRef.current=result.hubAddress.toLowerCase();
    setCategories(result.categories);
    setPage(previous=>cursor&&previous?{...result,deals:[...previous.deals,...result.deals.filter(deal=>!previous.deals.some(item=>item.card.id===deal.card.id))]}:result);
    setPhase('ready');
   }).catch(()=>{if(!controller.signal.aborted)setPhase(cursor?'more-error':'error');});
   return()=>controller.abort();
- },[hubAddress,category,cursor,revision]);
+ },[category,cursor,revision]);
+ useEffect(()=>{
+  if(hubAddress&&loadedHubRef.current&&loadedHubRef.current!==hubAddress.toLowerCase())setRevision(v=>v+1);
+ },[hubAddress]);
  const imageFailed=(id:string)=>setFailed(v=>v.includes(id)?v:[...v,id]);
  const selectCategory=(value:string)=>{setCategory(value);setCursor(null);};
  const browseHref=catalogHref({...defaultCatalogFilters,category});
  return <section className="home-page" aria-labelledby="home-title">
   <header className="home-hero marketplace-hero">
-   <figure className="marketplace-hero-art"><img src="/images/marketplace-banner.jpg" alt={text('Minh họa người mua cùng mở bậc giá tốt hơn','Illustration of buyers unlocking better group prices')} width={1600} height={700} decoding="async"/></figure>
+   <figure className="marketplace-hero-art"><img src="/images/marketplace-banner.jpg" alt={text('Minh họa người mua cùng mở bậc giá tốt hơn','Illustration of buyers unlocking better group prices')} width={1600} height={700} fetchPriority="high" decoding="async"/></figure>
    <div className="home-hero-copy">
     <h1 id="home-title">{text('Phần mềm tốt hơn.','Better software.')}{' '}<span>{text('Giá tốt hơn. Cùng nhau.','Lower prices. Together.')}</span></h1>
     <p>{text('Tham gia mua chung phần mềm và sản phẩm số. Càng nhiều người mua, cả nhóm càng gần bậc giá tốt hơn.','Join group deals for premium software and digital products. More buyers unlock lower prices for everyone.')}</p>

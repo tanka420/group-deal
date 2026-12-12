@@ -5,9 +5,11 @@
 .operator-navigation-desktop { max-height:calc(100dvh - var(--app-header-height,84px) - 32px); overflow-y:auto; border:1px solid var(--border-subtle); border-radius:var(--radius-lg); padding:.75rem; background:var(--bg-secondary); }
 .operator-navigation-heading { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.75rem; }
 .operator-navigation-heading h2 { font-size:.9rem; color:var(--text-secondary); margin:0; }
-.operator-navigation-list { display:grid; gap:.5rem; }
-.operator-navigation-list > button { min-width:0; min-height:44px; width:100%; justify-content:flex-start; text-align:left; white-space:normal; padding:.625rem .75rem; gap:.625rem; }
-.operator-navigation-list > button > svg { flex-shrink:0; }
+.operator-navigation-list { display:grid; gap:.85rem; }
+.operator-navigation-group { display:grid; gap:.4rem; }
+.operator-navigation-group-label { font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted); margin:.25rem .25rem 0; }
+.operator-navigation-group > button { min-width:0; min-height:44px; width:100%; justify-content:flex-start; text-align:left; white-space:normal; padding:.625rem .75rem; gap:.625rem; }
+.operator-navigation-group > button > svg { flex-shrink:0; }
 .operator-navigation-label { min-width:0; overflow-wrap:anywhere; }
 .operator-workspace-nav .operator-menu-trigger, .operator-navigation-toggle { display:none; }
 .operator-navigation-drawer.modal-content { position:fixed; inset:0 auto 0 0; margin:0; width:min(360px,90vw); max-width:none; height:100dvh; max-height:100dvh; padding:1rem; border-radius:0 var(--radius-lg) var(--radius-lg) 0; background:var(--bg-secondary); animation:none; }
@@ -20,8 +22,8 @@
  .operator-navigation-desktop { padding:.5rem; }
  .operator-navigation-heading { justify-content:center; }
  .operator-navigation-toggle { display:flex; min-width:44px; min-height:44px; justify-content:center; padding:.5rem; }
- .operator-workspace-nav:not(.is-expanded) .operator-navigation-heading h2, .operator-workspace-nav:not(.is-expanded) .operator-navigation-label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
- .operator-workspace-nav:not(.is-expanded) .operator-navigation-list > button { justify-content:center; padding:.625rem .5rem; }
+ .operator-workspace-nav:not(.is-expanded) .operator-navigation-heading h2, .operator-workspace-nav:not(.is-expanded) .operator-navigation-label, .operator-workspace-nav:not(.is-expanded) .operator-navigation-group-label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+ .operator-workspace-nav:not(.is-expanded) .operator-navigation-group > button { justify-content:center; padding:.625rem .5rem; }
  .operator-workspace-nav.is-expanded .operator-navigation-heading { justify-content:space-between; }
 }
 @media(max-width:767px) {

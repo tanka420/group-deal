@@ -1,6 +1,8 @@
-import {ethers} from 'ethers';
 import {readPublicWidget,type PublicWidget} from '../../../shared/publicWidget.mjs';
 import {normalizeCatalogText,catalogPriceUnits} from '../../../shared/catalogQuery.mjs';
+
+const ZERO_ADDRESS='0x0000000000000000000000000000000000000000';
+const isHexAddress=(value:unknown):value is string=>typeof value==='string'&&/^0x[a-fA-F0-9]{40}$/.test(value);
 
 export type CatalogFilters={q:string;category:string;status:''|'PUBLISHED'|'ACTIVE'|'FINALIZED'|'CANCELLED';metric:''|'BUYER_COUNT'|'UNITS_COUNT';sort:'newest'|'oldest'|'ending'|'price-asc'|'price-desc';purchasable:'1'|'0';minPrice:string;maxPrice:string};
 export const defaultCatalogFilters:CatalogFilters={q:'',category:'',status:'',metric:'',sort:'newest',purchasable:'1',minPrice:'',maxPrice:''};
@@ -39,7 +41,7 @@ function imageUrl(value:unknown):string|null {
 export class CatalogUnavailable extends Error {constructor(public status:number){super('CATALOG_UNAVAILABLE');}}
 export function readCatalog(value:unknown,filters:CatalogFilters,cursor:string|null,expectedHub?:string):CatalogPage {
  const v=value as any,requested={q:filters.q,category:filters.category,status:filters.status||null,metric:filters.metric||null,sort:filters.sort,purchasable:filters.purchasable,minPrice:filters.minPrice||null,maxPrice:filters.maxPrice||null};
- if(!v||v.version!=='1.0'||v.chainId!==5042002||!ethers.isAddress(v.hubAddress)||v.hubAddress===ethers.ZeroAddress||expectedHub&&v.hubAddress.toLowerCase()!==expectedHub.toLowerCase()||v.amountEncoding!=='USDC base-unit integer strings (6 decimals)'||!v.filters||Object.keys(requested).some(k=>v.filters[k]!==requested[k as keyof typeof requested])||!Array.isArray(v.campaigns)||v.campaigns.length>12||!v.pagination||v.pagination.limit!==12||v.pagination.sort!==filters.sort||typeof v.pagination.hasMore!=='boolean')fail();
+ if(!v||v.version!=='1.0'||v.chainId!==5042002||!isHexAddress(v.hubAddress)||v.hubAddress.toLowerCase()===ZERO_ADDRESS||expectedHub&&v.hubAddress.toLowerCase()!==expectedHub.toLowerCase()||v.amountEncoding!=='USDC base-unit integer strings (6 decimals)'||!v.filters||Object.keys(requested).some(k=>v.filters[k]!==requested[k as keyof typeof requested])||!Array.isArray(v.campaigns)||v.campaigns.length>12||!v.pagination||v.pagination.limit!==12||v.pagination.sort!==filters.sort||typeof v.pagination.hasMore!=='boolean')fail();
  const next=v.pagination.nextCursor;
  if(next!==null&&(!validText(next,512)||!/^[A-Za-z0-9_-]+$/.test(next)||next===cursor)||v.pagination.hasMore!==(next!==null))fail();
  const s=v.summary,p=s?.projection;
@@ -59,7 +61,7 @@ export function readCatalog(value:unknown,filters:CatalogFilters,cursor:string|n
   const opening=c.tiers?.[0]?.price??null,participants=c.totalBuyerCount??null;if(opening!==null&&(!validText(opening,78)||!/^\d+$/.test(opening)||BigInt(opening)<=0n)||participants!==null&&!integer(participants))fail();
   return {card,openingPriceBaseUnits:opening,participantCount:participants,description:c.description,category:c.category,thumbnailUrl:imageUrl(c.thumbnailUrl),deliverySlaSeconds:c.deliverySlaSeconds,earlyRebateEnabled:c.earlyRebateEnabled,rightsApproved:c.rights.status==='APPROVED',product,seller:{displayName:c.seller.displayName,profilePath:path??null}};
  });
- return {hubAddress:ethers.getAddress(v.hubAddress),deals,categories,nextCursor:next,summary:{campaignCount:s.campaignCount,openCampaignCount:s.openCampaignCount,totalGrossCommitted:s.totalGrossCommitted,fetchedAt:p.fetchedAt}};
+ return {hubAddress:v.hubAddress,deals,categories,nextCursor:next,summary:{campaignCount:s.campaignCount,openCampaignCount:s.openCampaignCount,totalGrossCommitted:s.totalGrossCommitted,fetchedAt:p.fetchedAt}};
 }
 export async function getCatalog(filters:CatalogFilters,cursor:string|null,signal:AbortSignal,expectedHub?:string):Promise<CatalogPage>{
  const params=new URLSearchParams({limit:'12',sort:filters.sort});

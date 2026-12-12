@@ -39,7 +39,8 @@ export async function readBridgeFeeBudget(input:BridgeFeeInput,read:BridgeRead=r
  if(tx.gas!==undefined&&quantity(tx.gas,true)>gasLimit)gasLimit=quantity(tx.gas,true);
  for(const field of ['gasPrice','maxFeePerGas'])if(tx[field]!==undefined&&quantity(tx[field],true)>gasPrice)gasPrice=quantity(tx[field],true);
  if(input.kind!=='mint'&&input.operation.source==='Base_Sepolia'){
-  const [{createPublicClient,custom},{baseSepolia},{estimateL1Fee,estimateOperatorFee}]=await Promise.all([import('viem'),import('viem/chains'),import('viem/op-stack')]);input.assertCurrent();
+  const [{createPublicClient,custom,defineChain},{chainConfig,estimateL1Fee,estimateOperatorFee}]=await Promise.all([import('viem'),import('viem/op-stack')]);input.assertCurrent();
+  const baseSepolia=defineChain({...chainConfig,id:84532,name:'Base Sepolia',nativeCurrency:{name:'Sepolia Ether',symbol:'ETH',decimals:18},rpcUrls:{default:{http:['https://sepolia.base.org']}},contracts:{...chainConfig.contracts,multicall3:{address:'0xca11bde05977b3631167028862be2a173976ca11',blockCreated:1059647}},testnet:true,sourceId:11155111});
   const client=createPublicClient({chain:baseSepolia,transport:custom({request:({method,params}:any)=>read('Base_Sepolia',method,params??[])},{retryCount:0})});
   const args={account:ethers.getAddress(input.operation.sender) as `0x${string}`,to:ethers.getAddress(String(tx.to)) as `0x${string}`,data:tx.data as `0x${string}`,value:0n};
   const [l1,operator]=await Promise.all([estimateL1Fee(client,args),estimateOperatorFee(client,args)]);input.assertCurrent();dataFee=uint(uint(l1)+uint(operator));
