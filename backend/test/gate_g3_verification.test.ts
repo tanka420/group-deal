@@ -366,7 +366,7 @@ async function runGateG3VerificationTests() {
   assert.strictEqual(envelope.version, 3, "Current backup envelope must use version 3 and retain its encryption key ID");
   assert.strictEqual(envelope.keyId, config.masterEncryptionKeyId);
   assert.ok(envelope.authTagHex, "Envelope must have authTagHex");
-  assert.ok(envelope.encryptedDataHex, "Envelope must have encryptedDataHex");
+  assert.ok(envelope.encryptedDataBase64 || envelope.encryptedDataHex, "Envelope must have encrypted payload");
   console.log("✔ Encrypted backup created with AES-256-GCM authentication tag and SHA-256 checksum");
 
   const sourceState=structuredClone(store.db),sourceFinance=JSON.stringify(store.readFinancialProjectionState({wholeScope:true}).graph);
@@ -388,9 +388,15 @@ async function runGateG3VerificationTests() {
 
   // Tamper detection on corrupted backup file (flipping ciphertext byte causes AES-GCM auth tag rejection)
   const tamperedEnvelope = JSON.parse(envelopeRaw);
-  const firstByte = tamperedEnvelope.encryptedDataHex.substring(0, 2);
-  const flippedByte = firstByte === "aa" ? "bb" : "aa";
-  tamperedEnvelope.encryptedDataHex = flippedByte + tamperedEnvelope.encryptedDataHex.substring(2);
+  if (tamperedEnvelope.encryptedDataBase64) {
+    const buf = Buffer.from(tamperedEnvelope.encryptedDataBase64, "base64");
+    buf[0] ^= 0xff;
+    tamperedEnvelope.encryptedDataBase64 = buf.toString("base64");
+  } else {
+    const firstByte = tamperedEnvelope.encryptedDataHex.substring(0, 2);
+    const flippedByte = firstByte === "aa" ? "bb" : "aa";
+    tamperedEnvelope.encryptedDataHex = flippedByte + tamperedEnvelope.encryptedDataHex.substring(2);
+  }
   fs.writeFileSync(backup.backupPath, JSON.stringify(tamperedEnvelope), "utf8");
 
   assert.throws(

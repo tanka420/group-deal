@@ -279,10 +279,25 @@ async function main() {
         principal: wallet,
       };
       const signerState = reopened.mutateSignerReservation(selection, s => ({ result: s.signer }));
-      assert.equal(signerState.entries.length, 0, 'Released historical reservations must not load into hot signer snapshot');
-      const plan = await prepareSignerAcquisition(signerState, proof.claims.authRecoveryContext, async () => {
-        throw new Error('NO_RPC_EXPECTED_FOR_CLEAN_SNAPSHOT');
-      }, true);
+      assert.equal(signerState.entries.length, 1, 'Only the single latest completed released reservation should load for sequential nonce continuity (not all 70)');
+      const latest = signerState.entries[0].record;
+      assert.equal(latest.completion?.nonce, '69');
+      const latestOwner = signerState.entries[0].owner!;
+      const latestHub = (latestOwner.hub ?? latestOwner.call)!;
+      const plan = await prepareSignerAcquisition(signerState, proof.claims.authRecoveryContext, (async (_chainId: any, method: string, params: unknown[]) => {
+        if (method === 'eth_chainId') return '0x4cef52';
+        if (method === 'eth_getBlockByNumber') {
+          const tag = params[0];
+          if (tag === 'finalized') return { number: '0xc8', hash: ethers.id('b200') };
+          if (tag === '0xc8') return { number: '0xc8', hash: ethers.id('b200') };
+          if (tag === '0x64') return { number: '0x64', hash: ethers.id('b100') };
+          return { number: '0xc8', hash: ethers.id('b200') };
+        }
+        if (method === 'eth_getTransactionByHash') return { hash: latest.completion!.hash, chainId: '0x4cef52', from: wallet, to: latestHub.to, input: latestHub.calldata, value: '0x0', nonce: '0x45', blockNumber: '0x64', blockHash: ethers.id('b100'), transactionIndex: '0x0' };
+        if (method === 'eth_getTransactionReceipt') return { transactionHash: latest.completion!.hash, from: wallet, to: latestHub.to, status: '0x1', blockNumber: '0x64', blockHash: ethers.id('b100'), transactionIndex: '0x0', logs: [] };
+        if (method === 'eth_getTransactionCount') return '0x46';
+        throw new Error('UNEXPECTED_RPC_' + method);
+      }) as any, true);
       assert.equal(plan.record.phase, 'ACTIVE');
     } finally {
       reopened.close();
