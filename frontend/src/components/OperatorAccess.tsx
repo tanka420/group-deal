@@ -62,7 +62,8 @@ export function OperatorAccess({children,onBack,sessionPanel}:{children:ReactNod
    </>}
   </section>
  </>;
- return <div className="operator-access-page">{!authorized&&<>{sessionPanel}{accessPanel}</>}
+ const checkingInitial=!!user&&!!token&&!authorized&&!status&&!error&&!pending&&!storageInvalid&&(phase==='READING'||isLoading);
+ return <div className="operator-access-page">{checkingInitial?<p role="status" aria-live="polite" aria-busy="true">{text('Đang kiểm tra quyền operator…','Checking operator access…')}</p>:!authorized&&<>{sessionPanel}{accessPanel}</>}
   {authorized&&<Suspense fallback={<p role="status">{text('Đang tải workspace operator…','Loading the operator workspace…')}</p>}>{typeof children==='function'?children(accessPanel):children}</Suspense>}
  </div>;
 }

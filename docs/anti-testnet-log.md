@@ -191,3 +191,14 @@
   - `pipeline_verification.cjs --only=demo-operations,sdk,wallet-runtime,bridge-recovery-and-fees,purchase-budget,circle-fee-review,operation-projection-recovery,circle-decoder,ops-preflight,fallback-fee-review,fallback-package` — **PASS**
   - `browser-built` (6/6), `wallet-login-browser` (14/14), `checkout-browser` (10/10), `external-fee-browser` (16/16), `checkout-built` (10/10), `fallback-browser` (24/24) — **PASS**
   - Playwright core specs (`app`, `campaign_draft_recovery`, `funding_recovery`, `guest_checkout`, `navigation_foundation`, `operator_navigation`, `managed_dialogs`, `payment_error_presentation`, `payment_safety`, `product_operations`, `purchase_budget`, `seller_workspace`, `circle_fee_review`) — **PASS**
+  3. **Run `49031946419` (PASS 100% contracts/backend/SDK/provider/ops & 1070/1079 Playwright; sửa nốt 9 test trượt):**
+     - `backend/src/routes/publicRoutes.ts`: giữ `/api/v1/sellers/:id` và `/api/v1/sellers/:id/campaigns` tra cứu theo canonical `sellerId` (để `getPublicSeller` rơi vào fallback `/api/v1/seller-alias/:id` khi nhận username, sửa `public_seller.spec.ts:75` và `seller_follow.spec.ts:44`).
+     - `frontend/src/components/TransactionHistory.tsx`: khôi phục nhãn `EXPIRED` gốc (`Chứng thực mua đã hết hạn, nonce chưa sử dụng` / `Purchase authorization expired; nonce unused`, sửa `buy_expiry.spec.ts:50` và `transaction_history_locale.spec.ts:37`).
+     - `frontend/src/components/SellerCreateDeal.tsx`: đổi `<dl className="detail-list">` phụ bên trong `<details>` sang `summary-list` để `.wizard-main .detail-list` chỉ khớp 1 phần tử (`campaign_percentage.spec.ts:50`).
+     - `frontend/src/context/AuthContext.tsx`, `frontend/src/pages/AccountPage.tsx`, `frontend/src/components/DemoOperationsPanel.tsx`: giữ `demoOperationsReviewer` kiểu `boolean | undefined` (chỉ ẩn/bỏ qua `GET /api/demo-operations/rights` khi backend trả rõ `false`, tương thích fixture không khai báo `capabilities` trong `demo_operations.spec.ts`).
+     - `frontend/src/utils/dateTime.ts`: parse `YYYY-MM-DD` / `YYYY-MM-DDTHH:mm(:ss)` theo múi giờ cục bộ của trình duyệt thay vì ép `+07:00`, sửa `rights_review_scope.spec.ts:39` trên runner UTC.
+     - `frontend/src/App.tsx`, `frontend/src/components/AdminWorkspace.tsx`, `frontend/src/components/OperatorAccess.tsx`: import eager `AdminHeader`/`AdminWorkspace` và hiển thị trạng thái chờ khi đang tải phiên/quyền ban đầu để tránh unmount nút đang focus khi nhấn skip-link (`master_screens.spec.ts:97`).
+- **Kiểm thử cục bộ cho 9 lỗi trên (PASS 100%):**
+  - 7 spec (`buy_expiry`, `campaign_percentage`, `demo_operations`, `public_seller`, `rights_review_scope`, `seller_follow`, `transaction_history_locale`): **66/66 PASS**
+  - `master_screens` (`keyboard skip link` 6 tổ hợp VI/EN), `operator_access`, `admin_routes`, `admin_session`: **24/24 PASS**
+  - `pipeline_verification.cjs --only=backend-build,frontend-build,test-types,ops-types,browser-built,secret-scan`: **PASS**

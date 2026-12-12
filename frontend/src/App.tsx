@@ -2,6 +2,9 @@ import {usePageScroll} from './hooks/usePageScroll';
 import type {CursorPageState} from './hooks/useCursorPage';
 import {SiteFooter} from './components/SiteFooter';
 
+import {AdminWorkspace} from './components/AdminWorkspace';
+import {AdminHeader} from './components/AdminHeader';
+
 import React, { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { LanguageProvider } from "./context/LanguageContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -16,8 +19,6 @@ import { Store, Sparkles } from "lucide-react";
 import { useLanguage } from "./context/LanguageContext";
 import { focusPageElement, revealFocus } from "./utils/focus";
 
-const AdminWorkspace = lazy(() => import('./components/AdminWorkspace').then(m => ({ default: m.AdminWorkspace })));
-const AdminHeader = lazy(() => import('./components/AdminHeader').then(m => ({ default: m.AdminHeader })));
 const AuthModal = lazy(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
 const SellerRegisterModal = lazy(() => import('./components/SellerRegisterModal').then(m => ({ default: m.SellerRegisterModal })));
 
@@ -34,7 +35,7 @@ const WalletPage = lazy(() => import("./pages/WalletPage").then(module => ({ def
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage").then(module => ({ default: module.NotificationsPage })));
 
 const MainApp: React.FC = () => {
-  const { user, token } = useAuth();
+  const { user, token, isLoading: authLoading } = useAuth();
   const { account } = useWeb3();
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [purchaseAuth, setPurchaseAuth] = useState(false);
@@ -131,7 +132,7 @@ const MainApp: React.FC = () => {
     <div className={'app-container'+(['seller','operator'].includes(currentTab)?' workspace-app':' storefront-app')}>
       <a className="skip-link" href="#main-content" onClick={event=>{event.preventDefault();focusPageElement(document.getElementById("main-content"));}}>{language==="en"?"Skip to main content":"Đến nội dung chính"}</a>
       {isAuthOpen && <Suspense fallback={null}><AuthModal isOpen={isAuthOpen} onClose={closeAuth}/></Suspense>}
-      {currentTab==='operator'?<Suspense fallback={null}><AdminHeader/></Suspense>:<Header
+      {currentTab==='operator'?<AdminHeader/>:<Header
         currentTab={currentTab}
         onTabChange={handleTabChange}
         onOpenSellerRegistration={() => setIsSellerModalOpen(true)}
@@ -172,7 +173,9 @@ const MainApp: React.FC = () => {
 
             {/* SELLER STUDIO TAB WITH REGISTRATION GUARD */}
             {currentTab === "seller" && (
-              isSeller ? (
+              authLoading && token && !user ? (
+                <p role="status" aria-live="polite" aria-busy="true">{language === "en" ? "Loading seller workspace…" : "Đang tải kênh người bán…"}</p>
+              ) : isSeller ? (
                 <SellerDashboard key={user?.id}/>
               ) : (
                 <div className="glass-card access-state">
