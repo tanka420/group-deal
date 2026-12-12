@@ -3,6 +3,7 @@
 - **Thư mục làm việc cô lập:** `E:/apps/group-deal-anti` (clone độc lập từ repo gốc `E:/apps/group-deal`, giữ nguyên tuyệt đối repo gốc, không sao chép `.env`, database vận hành, `local-preservation/` hay private evidence).
 - **Nhánh phát triển:** `anti/testnet-completion`
 - **Commit gốc (baseline trước khi chỉnh sửa):** `f7bd3724ca1b4bc8c2f5a58fbb408600b6b76b41` (`codex/arc-candidate`, ngày 28/11/2026)
+- **Tài liệu review chi tiết (đủ `file:line`):** [docs/anti-testnet-review-2026-12-12.md](./anti-testnet-review-2026-12-12.md)
 - **Phạm vi:** Chỉ tập trung hoàn thiện **Arc Testnet** (`chainId: 5042002`, `testnet.groupdeal.tech`). Không đụng vào `codex/mainnet`, không mở khóa `groupdeal.tech`, không chạm dữ liệu VPS hay production.
 
 ---
@@ -41,10 +42,11 @@
 
 *(Mỗi đợt hoàn tất sẽ ghi rõ: danh sách thay đổi, file ảnh hưởng, lệnh kiểm thử đã chạy, kết quả PASS/FAIL/SKIP và mã commit tương ứng.)*
 
-### 2026-12-12 — Đợt 0: Thiết lập môi trường phát triển cô lập
+### 2026-12-12 — Đợt 0: Thiết lập môi trường phát triển cô lập & bàn giao review
 - **Thực hiện:**
   - Clone sạch từ `E:/apps/group-deal` (`codex/arc-candidate @ f7bd372`) sang `E:/apps/group-deal-anti` (1.410 file được track; không sao chép `.env`, database, `local-preservation/`, hay `reports/evidence/`).
   - Trỏ `origin` về `https://github.com/tanka420/group-deal.git`.
   - Tạo nhánh phát triển riêng `anti/testnet-completion` tách biệt hoàn toàn với `codex/arc-candidate` và `codex/mainnet`.
-  - Tạo tài liệu theo dõi này (`docs/anti-testnet-log.md`) để ghi vết mọi hạng mục sửa/thêm/bớt sau khi review repo gốc.
-- **Kiểm chứng:** `git status -sb`, `git remote -v`, xác nhận repo gốc `E:/apps/group-deal` không thay đổi.
+  - Cập nhật `AGENTS.md` trong checkout mới để khóa root làm việc là `E:/apps/group-deal-anti` (tránh chỉnh nhầm `E:/apps/group-deal`).
+  - Lưu đầy đủ kết quả review chi tiết (`file:line`) vào `docs/anti-testnet-review-2026-12-12.md` và tài liệu theo dõi tiến độ `docs/anti-testnet-log.md`.
+- **Kiểm chứng:** `git status -sb`, `git remote -v`, `git push -u origin anti/testnet-completion`, xác nhận repo gốc `E:/apps/group-deal` không thay đổi.
