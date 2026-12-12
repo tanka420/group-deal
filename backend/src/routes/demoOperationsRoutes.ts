@@ -13,7 +13,7 @@ demoOperationsRouter.use(authMiddleware);
 demoOperationsRouter.use((req:AuthenticatedRequest,res,next)=>{
  try {
   const user=SessionService.assertCommitted(req.sessionProof!,store.readAuthState(req.user!.userId,req.sessionProof!.key));
-  if(req.sessionProof!.record.realm==='ADMIN'||!canReviewDemoRights(user))throw new SessionError('DEMO_OPERATIONS_FORBIDDEN',403);
+  if(req.sessionProof!.record.realm==='ADMIN'||!canReviewDemoRights(user,req.sessionProof!.record))throw new SessionError('DEMO_OPERATIONS_FORBIDDEN',403);
   if(Object.keys(req.query).length)throw new SessionError('DEMO_OPERATIONS_INVALID_INPUT',400);
   next();
  }catch(error){res.status(error instanceof SessionError?error.status:503).json({error:error instanceof SessionError?error.code:'DEMO_OPERATIONS_UNAVAILABLE'});}
@@ -22,7 +22,7 @@ demoOperationsRouter.get('/rights',(req:AuthenticatedRequest,res)=>{
  try {
   const state=store.readProductInventoryState(req.user!.userId,req.sessionProof!.key,true);
   const user=SessionService.assertCommitted(req.sessionProof!,state.auth);
-  if(!canReviewDemoRights(user))throw new SessionError('DEMO_OPERATIONS_FORBIDDEN',403);
+  if(!canReviewDemoRights(user,req.sessionProof!.record))throw new SessionError('DEMO_OPERATIONS_FORBIDDEN',403);
   res.json({scope:'TESTNET_EMAIL_OPERATIONS',rights:state.rights.map(row=>({...rightsInventory(row.rights),product:row.version&&row.license?reviewedProductInventory(row.version,row.license):null}))});
  }catch(error){res.status(error instanceof SessionError?error.status:503).json({error:'DEMO_OPERATIONS_UNAVAILABLE'});}
 });

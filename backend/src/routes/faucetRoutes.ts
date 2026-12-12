@@ -7,12 +7,13 @@ import {CircleAuthError} from '../domain/circleAuthentication';
 import {faucetInput} from '../domain/circleWalletAuthority';
 import {config} from '../config';
 import { CircleWalletService } from "../services/circleWalletService";
+import { publicRateLimit } from "../middleware/publicRateLimit";
 
 export const faucetRouter = Router();
 const OFFICIAL_ARC_FAUCET_URL = "https://faucet.circle.com";
 faucetRouter.use((req,res,next)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');if(Object.keys(req.query).length){res.status(400).json({error:'FAUCET_INVALID_INPUT'});return}const origin=req.headers.origin,configured=config.publicAppUrl?new URL(config.publicAppUrl).origin:undefined;if(origin&&origin!==configured&&!config.allowedOrigins.includes(origin)){res.status(403).json({error:'FAUCET_INVALID_ORIGIN'});return}next()});
 
-faucetRouter.post("/usdc", authMiddleware, async (req: AuthenticatedRequest, res) => {
+faucetRouter.post("/usdc", publicRateLimit(30, 60000), authMiddleware, async (req: AuthenticatedRequest, res) => {
   const input=faucetInput.safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ error: "Valid EVM address is required" });

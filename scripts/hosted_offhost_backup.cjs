@@ -42,7 +42,7 @@ async function publishLatest({stateDirectory,offhostDirectory,configFile,transpo
   const driveBinding=configuration(configFile),latestFile=path.join(stateDirectory,'LATEST.json');
   if(observeBackup(latestFile,now).code!=='BACKUP_CURRENT')fail('OFFHOST_SOURCE_BACKUP_UNVERIFIED');
   const metadata=json(latestFile),archive=path.join(stateDirectory,'archives',metadata.archive),manifest=archive+'.json';
-  if(!ownerPattern.test(metadata.ownerId??'')||metadata.heldWork!==95||!/^[a-f0-9]{40}$/.test(metadata.sourceCommit)||metadata.financialAccountingVerified!==false)fail('OFFHOST_SOURCE_SCOPE');
+  if(!ownerPattern.test(metadata.ownerId??'')||!Number.isSafeInteger(metadata.heldWork)||metadata.heldWork<0||!/^[a-f0-9]{40}$/.test(metadata.sourceCommit)||metadata.financialAccountingVerified!==false)fail('OFFHOST_SOURCE_SCOPE');
   const originals=[{file:archive,byteLength:metadata.byteLength,sha256:metadata.sha256},{file:manifest,byteLength:regular(manifest).size,sha256:sha(fs.readFileSync(manifest))}];
   const layout=layoutFor(metadata),staged=stageManifest(offhostDirectory,metadata,fs.readFileSync(manifest)),client=transport??rcloneTransport(configFile),started=Date.now();let uploaded=0;
   try{

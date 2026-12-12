@@ -5,7 +5,7 @@ export class SellerIdentityError extends Error {
     constructor(public readonly code: string, public readonly status = 409) { super(code); }
 }
 const reserved = new Set(['admin', 'administrator', 'api', 'groupdeal', 'operator', 'support', 'system', 'root', 'security', 'help', 'null', 'undefined', 'constructor', 'prototype', '__proto__']);
-export const sellerUsername = z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_]{2,29}$/).refine(s => !reserved.has(s));
+export const sellerUsername = z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_]{2,29}$/).refine(s => !reserved.has(s) && !s.startsWith('usr_'));
 export const socialLinkSchema = z.object({ provider: socialProvider, providerUserId: z.string().regex(/^[0-9]{1,30}$/), username: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/), url: z.string().url(), verifiedAt: z.number().int().nonnegative() }).strict();
 export type SocialLink = z.infer<typeof socialLinkSchema>;
 export type SellerIdentityRecord = {

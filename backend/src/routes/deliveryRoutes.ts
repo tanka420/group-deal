@@ -61,6 +61,6 @@ deliveryRouter.get("/grants/:id/download",(req:AuthenticatedRequest,res)=>{
   try{
     ResourceDeliveryService.verifyDownloadToken(req.user!.userId,req.params.id,String(req.query.expiresAt||""),String(req.query.keyId||""),String(req.query.signature||""));
     const file=ResourceDeliveryService.download(req.user!.userId,req.params.id,req.sessionProof);
-    res.set({"Content-Type":file.mimeType,"Content-Disposition":`attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,"X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store","Content-Length":String(file.bytes.length)}).send(file.bytes);
+    res.set({"Content-Type":file.mimeType,"Content-Disposition":`attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,"X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox","Cache-Control":"private, no-store","Content-Length":String(file.bytes.length)}).send(file.bytes);
   }catch(error){resourceFailure(res,error);}
 });

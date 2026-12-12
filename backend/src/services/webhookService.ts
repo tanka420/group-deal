@@ -71,7 +71,6 @@ export class WebhookService {
   /** A persisted lease precedes the network call. A crash may repeat a delivery, with exactly the same event ID. */
   public static async processQueue():Promise<{processed:number;succeeded:number;failed:number}> {
     let processed=0,succeeded=0,failed=0;
-    try{store.save();}catch(error){if(!(error instanceof StorageConflict))throw error;}
     readRestoredWorkBarrier(store.db);
     const due=Object.entries(store.db.webhookQueue).filter(([id,job])=>job.id===id&&restoredWebhookJobCanSend(store.db,job)&&(job.status==="QUEUED"&&job.nextAttemptAt<=Date.now()||job.status==="PROCESSING"&&(job.leaseExpiresAt??0)<=Date.now())).slice(0,50);
     for(const [id] of due) {

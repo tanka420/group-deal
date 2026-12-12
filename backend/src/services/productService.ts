@@ -92,7 +92,7 @@ export class ProductService {
     return store.mutateProduct({actorId:operatorId,sessionKey:authorization?.proof.key,rightsId,challengeKey},state=>{
       const demo=authorization&&'demoOperations' in authorization;
       const account=demo?SessionService.assertCommitted(authorization.proof,state.auth):this.actor(state,operatorId,'operator',authorization?.proof);
-      if(demo&&(authorization.proof.record.realm==='ADMIN'||!canReviewDemoRights(account)))throw new SessionError('DEMO_OPERATIONS_FORBIDDEN',403);
+      if(demo&&(authorization.proof.record.realm==='ADMIN'||!canReviewDemoRights(account,authorization.proof.record)))throw new SessionError('DEMO_OPERATIONS_FORBIDDEN',403);
       if(!state.rights)throw Error('NOT_FOUND: rights submission');let rights:RightsRecord;try{rights=rightsInventory(state.rights);}catch{throw Error('CONFLICT: rights metadata is invalid');}
       if (rights.sellerId === operatorId) throw new Error("FORBIDDEN: a seller cannot review their own rights");
       if(stepUp)AuthService.assertCommittedStepUpSignature(account,state.challenge,stepUp.walletAddress,stepUp.signature,stepUp.challengeMessage);
@@ -101,7 +101,7 @@ export class ProductService {
       const graph=this.graph(state);if(graph.version.sellerId!==rights.sellerId||graph.version.id!==rights.productVersionId||graph.license.id!==rights.licenseVersionId||metadata.decision==='APPROVED'&&graph.product.status==='ARCHIVED')throw Error('CONFLICT: rights product/license binding is invalid');
       if(rights.status==='SUBMITTED'?rights.decisions.length!==0:rights.decisions.length!==1||rights.decisions[0].decision!=='APPROVED'||rights.decisions[0].actorId===rights.sellerId)throw Error('CONFLICT: rights decision provenance is invalid');
       const decision={actorId:operatorId,decision:metadata.decision,reason:metadata.reason,timestamp:Date.now()},validUntil=metadata.decision==='APPROVED'?metadata.validUntil:rights.validUntil,next={...rights,status:metadata.decision,validUntil,decisions:[...rights.decisions,decision]};
-      return{result:rightsInventory(next),writes:[{kind:'RIGHTS_REVIEW',key:rightsId,decision,...(metadata.decision==='APPROVED'?{validUntil:metadata.validUntil}:{})}],consumeChallenge:!!stepUp,audit:[...(stepUp?[{role:'operator' as const,action:'OPERATOR_STEP_UP_VERIFIED',details:{wallet:stepUp.walletAddress,action:'OPERATOR_ACTION'}}]:[]),{role:'operator',action:'RIGHTS_REVIEWED',details:{rightsId,productVersionId:rights.productVersionId,decision:metadata.decision,validUntil,authorization:demo?'TESTNET_EMAIL_OPERATIONS':'OPERATOR_WALLET'}}]};
+      return{result:rightsInventory(next),writes:[{kind:'RIGHTS_REVIEW',key:rightsId,decision,...(metadata.decision==='APPROVED'?{validUntil:metadata.validUntil}:{})}],consumeChallenge:!!stepUp,audit:[...(stepUp?[{role:'operator' as const,action:'OPERATOR_STEP_UP_VERIFIED',details:{wallet:stepUp.walletAddress,action:'OPERATOR_ACTION'}}]:[]),{role:demo?'demo_reviewer' as const:'operator' as const,action:'RIGHTS_REVIEWED',details:{rightsId,productVersionId:rights.productVersionId,decision:metadata.decision,validUntil,authorization:demo?'TESTNET_EMAIL_OPERATIONS':'OPERATOR_WALLET'}}]};
     });
   }
   public static snapshot(sellerId:string,productVersionId:string,minimumValidUntil:number,policy?:ReturnType<typeof store.readProductPolicyState>): ProductSnapshot {

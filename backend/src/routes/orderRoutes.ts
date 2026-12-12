@@ -17,12 +17,13 @@ import {SessionError,SessionService} from '../services/sessionService';
 import {OrderThreadService,OrderThreadError} from '../services/orderThreadService';
 
 import {OrderReviewService,OrderReviewError} from '../services/orderReviewService';
+import { publicRateLimit } from '../middleware/publicRateLimit';
 
 export const orderRouter = Router();
 orderRouter.use(['/buyer','/:id/entitlement','/:id/messages','/:id/review'],(_req,res,next)=>{res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});next();});
 
 // POST buy authorization
-orderRouter.post("/authorize", (_req,res,next)=>{res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});next();}, authMiddleware, async (req: AuthenticatedRequest, res) => {
+orderRouter.post("/authorize", (_req,res,next)=>{res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});next();}, publicRateLimit(60, 60000), authMiddleware, async (req: AuthenticatedRequest, res) => {
   try {
     const result=await BuyOperationService.prepare(req.user!.userId,req.body,req.sessionProof);
     res.json({...result.authorization,operation:OperationService.dto(result.operation)});

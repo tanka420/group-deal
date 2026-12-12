@@ -36,6 +36,8 @@ import {startVerifiedRuntime} from './services/verifiedStartup';
 import {ReconciliationService} from './services/reconciliationService';
 
 const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", config.trustProxyHops);
 
 app.use(
   cors({
@@ -289,10 +291,39 @@ export async function startServer(fixture?:LocalStartupFixture) {
     const stopReconciliation=ReconciliationService.startObservingCurrent();
     if(localDevelopment)return stopReconciliation;
     // All intervals start only after the API port has been reserved successfully.
-    const timers=[setInterval(() => { void import('./services/supportRetention').then(({supportRetentionSweep})=>supportRetentionSweep()).catch(()=>console.warn('[SUPPORT RETENTION] Processing failed')); },3600000),setInterval(() => { void NotificationService.processEmailOutbox().catch(() => console.warn('EMAIL_OUTBOX_PROCESSING_FAILED')); },15000),setInterval(() => { void WebhookService.processQueue().catch(() => console.warn('WEBHOOK_OUTBOX_PROCESSING_FAILED')); },5000)];return()=>{stopReconciliation();timers.forEach(clearInterval);};
+    let supportSweepRunning=false,emailOutboxRunning=false,webhookQueueRunning=false;
+    const timers=[
+      setInterval(() => {
+        if(supportSweepRunning)return;supportSweepRunning=true;
+        void import('./services/supportRetention').then(({supportRetentionSweep})=>supportRetentionSweep()).catch(()=>console.warn('[SUPPORT RETENTION] Processing failed')).finally(()=>{supportSweepRunning=false;});
+      },3600000),
+      setInterval(() => {
+        if(emailOutboxRunning)return;emailOutboxRunning=true;
+        void NotificationService.processEmailOutbox().catch(() => console.warn('EMAIL_OUTBOX_PROCESSING_FAILED')).finally(()=>{emailOutboxRunning=false;});
+      },15000),
+      setInterval(() => {
+        if(webhookQueueRunning)return;webhookQueueRunning=true;
+        void WebhookService.processQueue().catch(() => console.warn('WEBHOOK_OUTBOX_PROCESSING_FAILED')).finally(()=>{webhookQueueRunning=false;});
+      },5000),
+    ];return()=>{stopReconciliation();timers.forEach(clearInterval);};
   },releaseStorage:()=>recovery?.close()});
 }
-if(require.main===module)void startServer().then(runtime=>{let stopping=false;const stop=()=>{if(stopping)return;stopping=true;void runtime.stop().catch(()=>{process.exitCode=1;});};process.once('SIGINT',stop);process.once('SIGTERM',stop);}).catch(error => {
-  console.error("[STARTUP BLOCKED]",error instanceof Error ? error.message : "Startup validation failed");
-  process.exitCode=1;
-});
+if(require.main===module){
+  let activeRuntime:Awaited<ReturnType<typeof startServer>>|undefined;
+  let stopping=false;
+  const stop=(exitCode?:number)=>{
+    if(stopping)return;
+    stopping=true;
+    if(exitCode!==undefined)process.exitCode=exitCode;
+    void (activeRuntime?activeRuntime.stop():Promise.resolve()).catch(()=>{process.exitCode=1;}).finally(()=>{try{store.close();}catch{}});
+  };
+  process.once('SIGINT',()=>stop());
+  process.once('SIGTERM',()=>stop());
+  process.on('unhandledRejection',(reason)=>{console.error('[UNHANDLED_REJECTION]',reason instanceof Error?reason.message:'Unhandled promise rejection');stop(1);});
+  process.on('uncaughtException',(error)=>{console.error('[UNCAUGHT_EXCEPTION]',error instanceof Error?error.message:'Uncaught exception');stop(1);});
+  void startServer().then(runtime=>{activeRuntime=runtime;if(stopping)void runtime.stop().catch(()=>{process.exitCode=1;});}).catch(error => {
+    console.error("[STARTUP BLOCKED]",error instanceof Error ? error.message : "Startup validation failed");
+    try{store.close();}catch{}
+    process.exitCode=1;
+  });
+}

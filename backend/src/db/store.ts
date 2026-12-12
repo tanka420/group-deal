@@ -581,7 +581,7 @@ export class TransactionalStore {
       } finally { probe.close(); }
     }
     this.sqlite = new DatabaseSync(this.filePath);
-    this.sqlite.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
+    this.sqlite.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
     this.applySqlMigrations();
     this.rows = new RowPersistence(this.sqlite);
     this.data = this.load();

@@ -12,6 +12,7 @@ import {config} from "../config";
 import {z,ZodError} from "zod";
 import {StorageConflict,LegacyWriterConflict} from '../db/rowPersistence';
 import { SellerProfileService, SellerProfileError } from "../services/sellerProfileService";
+import { canReviewDemoRights } from "../domain/demoOperations";
 
 import {WalletAuthError,walletAddress as parseWallet} from '../domain/walletAuthentication';
 export const authRouter = Router();
@@ -19,10 +20,10 @@ const adminRealm=(req:import('express').Request)=>req.baseUrl.toLowerCase()==='/
 authRouter.use((req,res,next)=>{
  res.setHeader('Cache-Control','private, no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
- const admin=adminRealm(req)==='ADMIN',login=/^\/wallet\/login\/(challenge|verify)$/.test(req.path);
- if(admin&&!/^\/(?:wallet\/login\/(?:challenge|verify)|me|logout|session\/activity|operator\/enrollment(?:\/(?:challenge|verify))?|wallet\/challenge)$/.test(req.path)){res.status(404).json({error:'ADMIN_AUTH_ROUTE_UNAVAILABLE'});return;}
- if(!login&&(admin||/^\/operator\/enrollment(?:\/|$)/.test(req.path)||/^\/(?:logout|sessions|session-actions)(?:\/|$)/.test(req.path))){
-  try{const h=req.headers.authorization;if(typeof h!=='string'||!/^Bearer [^\s]+$/.test(h))throw new SessionError('AUTH_SESSION_INVALID');const p=SessionService.authenticate(h.slice(7),{allowInactive:true,allowMissingLegacy:true});if((p.record.realm==='ADMIN')!==admin||!admin&&req.path.startsWith('/operator/enrollment'))throw new SessionError('AUTH_SESSION_REALM_REQUIRED',403);}
+ const admin=adminRealm(req)==='ADMIN',lowerPath=req.path.toLowerCase(),login=/^\/wallet\/login\/(challenge|verify)$/i.test(lowerPath);
+ if(admin&&!/^\/(?:wallet\/login\/(?:challenge|verify)|me|logout|session\/activity|operator\/enrollment(?:\/(?:challenge|verify))?|wallet\/challenge)$/i.test(lowerPath)){res.status(404).json({error:'ADMIN_AUTH_ROUTE_UNAVAILABLE'});return;}
+ if(!login&&(admin||/^\/operator\/enrollment(?:\/|$)/i.test(lowerPath)||/^\/(?:logout|sessions|session-actions)(?:\/|$)/i.test(lowerPath))){
+  try{const h=req.headers.authorization;if(typeof h!=='string'||!/^Bearer [^\s]+$/.test(h))throw new SessionError('AUTH_SESSION_INVALID');const p=SessionService.authenticate(h.slice(7),{allowInactive:true,allowMissingLegacy:true});if((p.record.realm==='ADMIN')!==admin||!admin&&lowerPath.startsWith('/operator/enrollment'))throw new SessionError('AUTH_SESSION_REALM_REQUIRED',403);}
   catch(e){res.status(e instanceof SessionError?e.status:401).json({error:e instanceof SessionError?e.code:'AUTH_SESSION_INVALID'});return;}
  }
  next();
@@ -57,12 +58,14 @@ authRouter.post('/operator/enrollment/verify',authMiddleware,async(req:Authentic
 // Wallet-first authentication: budget, committed nonce, credential and session are scoped writes.
 authRouter.post('/wallet/login/challenge',(req,res)=>{walletAuthHeaders(res);try{
  walletAuthInput(req);const input=z.object({walletAddress:z.string()}).strict().parse(req.body),wallet=parseWallet(input.walletAddress),origin=walletOrigin(req.get('origin'));
- if(adminRealm(req)&&wallet.toLowerCase()!==config.operatorAddress.toLowerCase())throw new WalletAuthError('ADMIN_WALLET_NOT_AUTHORIZED',403);
- res.json(AuthService.issueWalletLoginChallenge(wallet,origin,[{key:walletAuthRateKey('wallet-login-address',wallet.toLowerCase()),limit:10,minimumIntervalMs:2000},{key:walletAuthRateKey('wallet-login-ip',req.ip||req.socket.remoteAddress||'unknown'),limit:30}],adminRealm(req)));
+ const realm=adminRealm(req),prefix=realm==='ADMIN'?'admin-wallet-login':'wallet-login';
+ if(realm&&wallet.toLowerCase()!==config.operatorAddress.toLowerCase())throw new WalletAuthError('ADMIN_WALLET_NOT_AUTHORIZED',403);
+ res.json(AuthService.issueWalletLoginChallenge(wallet,origin,[{key:walletAuthRateKey(prefix+'-address',wallet.toLowerCase()),limit:10,minimumIntervalMs:2000},{key:walletAuthRateKey(prefix+'-ip',req.ip||req.socket.remoteAddress||'unknown'),limit:30}],realm));
 }catch(e){walletAuthError(res,e);}});
 authRouter.post('/wallet/login/verify',(req,res)=>{walletAuthHeaders(res);try{
  walletAuthInput(req);walletOrigin(req.get('origin'));const input=z.object({walletAddress:z.string(),signature:z.string().max(132),message:z.string().min(1).max(4096),nonce:z.string().regex(/^[a-f0-9]{32}$/)}).strict().parse(req.body);
- res.json(AuthService.verifyWalletLogin(input.walletAddress,input.signature,input.message,input.nonce,[{key:walletAuthRateKey('wallet-login-verify-ip',req.ip||req.socket.remoteAddress||'unknown'),limit:60}],adminRealm(req)));
+ const realm=adminRealm(req),verifyScope=realm==='ADMIN'?'admin-wallet-login-verify-ip':'wallet-login-verify-ip';
+ res.json(AuthService.verifyWalletLogin(input.walletAddress,input.signature,input.message,input.nonce,[{key:walletAuthRateKey(verifyScope,req.ip||req.socket.remoteAddress||'unknown'),limit:60}],realm));
 }catch(e){walletAuthError(res,e);}});
 
 // Request cryptographic time-bound challenge nonce to bind wallet or payout
@@ -105,7 +108,7 @@ authRouter.post("/seller/profile", authMiddleware, (_req, res) => {
 });
 
 // Private headers apply before authentication and input rejection on session routes.
-authRouter.use((req,res,next)=>{if(!/^\/(?:me|logout|sessions|session\/activity|session-actions)(?:\/|$)/.test(req.path)){next();return}res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');if(Object.keys(req.query).length&&!(req.method==='GET'&&req.path==='/sessions')){res.status(400).json({error:'AUTH_SESSION_INVALID_QUERY'});return}next()});
+authRouter.use((req,res,next)=>{const lowerPath=req.path.toLowerCase();if(!/^\/(?:me|logout|sessions|session\/activity|session-actions)(?:\/|$)/i.test(lowerPath)){next();return}res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');if(Object.keys(req.query).length&&!(req.method==='GET'&&lowerPath==='/sessions')){res.status(400).json({error:'AUTH_SESSION_INVALID_QUERY'});return}next()});
 authRouter.get("/me", authMiddleware, (req: AuthenticatedRequest, res) => {
   res.setHeader("Cache-Control","no-store");
   const user = req.sessionProof!.account;
@@ -113,7 +116,8 @@ authRouter.get("/me", authMiddleware, (req: AuthenticatedRequest, res) => {
     res.status(404).json({ error: "User not found" });
     return;
   }
-  res.json({ user: sanitizeUser(user),...SessionService.current(req.sessionProof!) });
+  const demoOperationsReviewer = canReviewDemoRights(user, req.sessionProof!.record);
+  res.json({ user: sanitizeUser(user), ...SessionService.current(req.sessionProof!), ...(demoOperationsReviewer ? { capabilities: { demoOperationsReviewer: true } } : {}) });
 });
 
 const bearer=(req:AuthenticatedRequest)=>{const h=req.headers.authorization;if(typeof h!=="string"||!/^Bearer [^\s]+$/.test(h))throw new SessionError("AUTH_SESSION_INVALID");return h.slice(7);};

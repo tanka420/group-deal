@@ -8,8 +8,9 @@ export function sellerProfilePath(id:string){
 }
 export function resolvePublicSellerId(value:string):string {
  if(!validSellerId(value))throw Error('NOT_FOUND');
- const state=store.readSellerIdentity(value,'',[['sellerUsernames',value]]);
- const owner=state.rows[JSON.stringify(['sellerUsernames',value])];
+ const normalized=value.toLowerCase();
+ const state=store.readSellerIdentity(value,'',[['sellerUsernames',normalized]]);
+ const owner=state.rows[JSON.stringify(['sellerUsernames',normalized])];
  return typeof owner==='string'&&validSellerId(owner)?owner:value;
 }
 export function publicSellerLink(c:CampaignRecord,state:PublicProjectionState=store.readPublicProjectionState({campaignId:c.id},config.arcChainId,config.hubAddress)):{id?:string;profilePath?:string}{

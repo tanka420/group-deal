@@ -50,7 +50,8 @@ sellerRouter.post("/orders/:id/deliver", authMiddleware, requireRole("seller"), 
       req.user!.userId,
       req.params.id,
       secretContent,
-      txHash
+      txHash,
+      req.sessionProof
     );
     res.json({ success: true, ...result,order:orderDto(result.order) });
   } catch (err: any) {

@@ -45,9 +45,16 @@ for (const p of possiblePaths) {
   }
 }
 
+const rawTrustProxyHops = process.env.TRUST_PROXY_HOPS;
+const resolvedChainId = parseInt(process.env.ARC_CHAIN_ID || contractsConfig.chainId?.toString() || "31337", 10);
+const trustProxyHops = rawTrustProxyHops !== undefined
+  ? Math.max(0, Math.min(10, Number.isNaN(parseInt(rawTrustProxyHops, 10)) ? 0 : parseInt(rawTrustProxyHops, 10)))
+  : (process.env.NODE_ENV === "production" || resolvedChainId === 5042002 ? 1 : 0);
+
 export const config = {
   isProduction: process.env.NODE_ENV === "production",
   port: parseInt(process.env.PORT || "4000", 10),
+  trustProxyHops,
   jwtSecret: process.env.JWT_SECRET || "groupdeal-super-secret-jwt-key-2026",
   campaignIdentitySecret:
     process.env.CAMPAIGN_IDENTITY_SECRET || "groupdeal-campaign-identity-salt-2026",

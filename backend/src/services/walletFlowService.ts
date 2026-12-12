@@ -3,7 +3,7 @@ import {ethers} from 'ethers';
 import {z} from 'zod';
 import {config} from '../config';
 import {store,TransactionalStore} from '../db/store';
-import type {WalletFlowSelection,WalletFlowState,WalletFlowPlan} from '../db/rowPersistence';
+import {StorageConflict,type WalletFlowSelection,type WalletFlowState,type WalletFlowPlan} from '../db/rowPersistence';
 import {SessionRegistry,SessionError,type SessionProof} from './sessionService';
 import {encryptionKey} from '../utils/crypto';
 import {ArcReadProvider} from './arcReadProvider';
@@ -31,7 +31,7 @@ export class WalletFlowService{
  private readonly previews=new Map<string,{record:WalletFlowRecord;sessionKey:string}>();
  constructor(private readonly database:TransactionalStore=store,options:{rpc?:Rpc;swaps?:Pick<WalletSwapService,'quote'>;signerRead?:ServerBridgeRead;circle?:WalletCircleTransport}={}){this.sessions=new SessionRegistry(database);this.rpc=options.rpc??new ArcReadProvider();this.swaps=options.swaps??walletSwapService;this.signerRead=options.signerRead??readServerBridgeRpc;this.circle=options.circle??new WalletCircleProvider();}
  private access(proof:SessionProof,state:WalletFlowState,requireWallet=false){const user=this.sessions.assertCommitted(proof,state.auth);if(proof.record.realm==='ADMIN')throw new WalletFlowError('WALLET_APP_SESSION_REQUIRED',403);if(config.arcChainId!==5042002)throw new WalletFlowError('WALLET_CHAIN_UNSUPPORTED',503);if(requireWallet&&(!user.activeWallet||!ethers.isAddress(user.activeWallet)||user.activeWallet.toLowerCase()===ethers.ZeroAddress||state.boundUserId!==user.id))throw new WalletFlowError('WALLET_BINDING_REQUIRED',403);return user;}
- private mutate<T>(proof:SessionProof,selection:Omit<WalletFlowSelection,'actorId'|'sessionKey'>,work:(state:WalletFlowState)=>WalletFlowPlan<T>){try{return this.database.mutateWalletFlow({actorId:proof.account.id,sessionKey:proof.key,...selection},work);}catch(e){if(e instanceof WalletFlowError||e instanceof SessionError)throw e;throw new WalletFlowError('WALLET_STATE_UNAVAILABLE',503);}}
+ private mutate<T>(proof:SessionProof,selection:Omit<WalletFlowSelection,'actorId'|'sessionKey'>,work:(state:WalletFlowState)=>WalletFlowPlan<T>){try{return this.database.mutateWalletFlow({actorId:proof.account.id,sessionKey:proof.key,...selection},work);}catch(e){if(e instanceof WalletFlowError||e instanceof SessionError)throw e;if(e instanceof StorageConflict)throw new WalletFlowError('WALLET_WRITE_CONFLICT',409);throw new WalletFlowError('WALLET_STATE_UNAVAILABLE',503);}}
  private current(proof:SessionProof,id:string,requireWallet=false){return this.mutate(proof,{id},state=>{const user=this.access(proof,state,requireWallet);if(!state.record)throw new WalletFlowError('WALLET_OPERATION_NOT_FOUND',404);const record=readWalletFlow(state.record,encryptionKey);if(record.accountId!==user.id)throw new WalletFlowError('WALLET_OPERATION_NOT_FOUND',404);if(requireWallet&&(record.principal!==user.activeWallet?.toLowerCase()||record.authRecoveryContext!==proof.claims.authRecoveryContext))throw new WalletFlowError('WALLET_SCOPE_CHANGED');return{result:{record,user}};});}
  read(proof:SessionProof,id:string){return walletFlowDto(this.current(proof,id).record);}
  private cursorMac(body:string){return crypto.createHmac('sha256',config.jwtSecret).update('groupdeal:wallet-history:v1:'+body).digest('hex');}

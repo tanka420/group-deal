@@ -48,6 +48,7 @@ export interface CircleCredentials {
 interface AuthContextType {
   realm: "APP"|"ADMIN";
   user: User | null;
+  demoOperationsReviewer: boolean;
   token: string | null;
   isLoading: boolean;
   circleReady: boolean;
@@ -97,6 +98,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
   const fetch:typeof globalThis.fetch=(input,init)=>globalThis.fetch(typeof input==='string'?authUrl(input):input,init);
   const circleFetch=(input:RequestInfo|URL,init?:RequestInit)=>fetch(input,{...init,signal:AbortSignal.timeout(25000)});
   const [user, setUser] = useState<User | null>(null);
+  const [demoOperationsReviewer, setDemoOperationsReviewer] = useState(false);
   const [token, setToken] = useState<string | null>(()=>localStorage.getItem(storageKey));
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [circleReady, setCircleReady] = useState(false);
@@ -243,6 +245,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
     tokenRef.current=null;userRef.current=null;appSessionRef.current=null;
     setToken(null);
     setUser(null);
+    setDemoOperationsReviewer(false);
     setCircleCredentials(null);
     setCircleWalletSyncing(false);
     setCircleWalletError(null);
@@ -285,7 +288,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
         const next=readUser(data.user);if(userRef.current&&next.id!==userRef.current.id)throw new Error("AUTH_RESPONSE_INVALID");
         const session=data.session===undefined?null:readSession(data.session,next.id);
         if(session&&(!session.current||session.state!=="ACTIVE"||!Number.isSafeInteger(data.serverTime)))throw new Error("AUTH_RESPONSE_INVALID");
-        appSessionRef.current=session;acceptUser(next);setSessionNotice(null);
+        appSessionRef.current=session;acceptUser(next);setDemoOperationsReviewer(data.capabilities?.demoOperationsReviewer===true);setSessionNotice(null);
       } else if (res.status === 401 || res.status === 403) {
         clearLocal();setSessionNotice("ENDED");setLogoutState("NONE");
       }else{setSessionNotice("UNAVAILABLE");}
@@ -307,7 +310,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
       sessionGenerationRef.current++;circleSyncAttemptRef.current++;refreshAttemptRef.current++;
       loginPromiseRef.current?.reject(new Error("Phiên đăng nhập đã thay đổi"));loginPromiseRef.current=null;
       tokenRef.current=event.newValue;userRef.current=null;appSessionRef.current=null;
-      setUser(null);setCircleCredentials(null);setCircleWalletSyncing(false);setCircleWalletError(null);setCircleWalletChoices([]);setCircleWalletChoiceUnknown(false);circleChoiceFlightRef.current=null;setCircleProgress(null);loginAttemptIdRef.current=null;
+      setUser(null);setDemoOperationsReviewer(false);setCircleCredentials(null);setCircleWalletSyncing(false);setCircleWalletError(null);setCircleWalletChoices([]);setCircleWalletChoiceUnknown(false);circleChoiceFlightRef.current=null;setCircleProgress(null);loginAttemptIdRef.current=null;
       setLogoutState("NONE");setSessionNotice(event.newValue?null:"ENDED");setIsLoading(!!event.newValue);setToken(event.newValue);
     };
     window.addEventListener("storage",changed);return()=>window.removeEventListener("storage",changed);
@@ -631,7 +634,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
   return (
     <AuthContext.Provider
       value={{
-        realm,user,
+        realm,user,demoOperationsReviewer,
         token,
         isLoading,
         circleReady,circleInitState,prepareCircle,
