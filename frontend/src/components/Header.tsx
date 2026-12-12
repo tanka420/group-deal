@@ -27,7 +27,7 @@ import {
 import { FundingModal } from "./FundingModal";
 import { revealFocus } from "../utils/focus";
 import { authErrorMessage } from "../services/authPresentation";
-import { messageText, type UiMessage } from "../utils/uiMessage";
+import { messageText, uiMessage, type UiMessage } from "../utils/uiMessage";
 
 interface HeaderProps {
   currentTab: string;
@@ -148,15 +148,15 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Right Actions & Account Dropdown */}
         <div className="header-actions">
           {/* Funding & Testnet Faucet */}
-          {!user&&<button
+          <button
             className="btn btn-sm btn-secondary header-funding"
             aria-label={language==='en'?'Fund USDC':'Nạp USDC'}
             onClick={event => {event.currentTarget.focus();setIsFundingModalOpen(true);}}
-            title={language==="en"?"Fund USDC, CCTP Bridge & Testnet Faucet":"Nạp USDC, CCTP Bridge & Testnet Faucet"}
+            title={language==="en"?"Fund USDC & Testnet Faucet":"Nạp USDC & Testnet Faucet"}
           >
             <Coins size={15} color="var(--warning)" />
             <span>{language==="en"?"Fund USDC":"Nạp USDC"}</span>
-          </button>}
+          </button>
 
           <button type="button" className="btn btn-secondary header-language"
             aria-label={language==='en'?'Language: English':'Ngôn ngữ: Tiếng Việt'}
@@ -354,7 +354,7 @@ export const Header: React.FC<HeaderProps> = ({
                       onClick={() => {
                         logout();
                         setWalletActionError(null);
-                        void external.disconnect().catch(() => setWalletActionError("Đã đăng xuất ứng dụng, nhưng ví chưa ngắt kết nối."));
+                        void external.disconnect().catch(() => setWalletActionError(uiMessage("Đã đăng xuất ứng dụng, nhưng ví chưa ngắt kết nối.", "Signed out of the app, but the external wallet did not disconnect.")));
                         setIsDropdownOpen(false);
                       }}
                     >

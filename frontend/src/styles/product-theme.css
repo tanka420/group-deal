@@ -47,3 +47,6 @@
 .wallet-manager-panel>.session-review{min-width:0}
 .wallet-manager-panel .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .wallet-manager-panel .session-review .btn{margin-inline:0}
+@keyframes ui-spin{to{transform:rotate(360deg)}}
+.animate-spin{animation:ui-spin .9s linear infinite}
+@media(prefers-reduced-motion:reduce){.animate-spin{animation:none}}

@@ -34,6 +34,10 @@ export function errorMessage(error: unknown, fallback: UiMessage): UiMessage {
       "Chưa xác nhận kết quả do lỗi kết nối. Giữ yêu cầu hiện tại để kiểm tra lại.",
       "A connection error left the result unconfirmed. Keep the current request for recovery.",
     );
+    const hasVietnameseDiacritics = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(error.message);
+    if (hasVietnameseDiacritics) {
+      return uiMessage(error.message, typeof fallback === "string" ? fallback : fallback.en);
+    }
     return error.message;
   }
   return fallback;

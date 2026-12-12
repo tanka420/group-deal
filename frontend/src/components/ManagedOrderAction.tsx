@@ -9,13 +9,14 @@ import {useDealLanguage} from './DealPresentation';
 import {UiMessage,UiError,uiMessage,messageText} from '../utils/uiMessage';
 import {DialogSurface} from './DialogSurface';
 import {recoverProjectedOperation} from '../services/operationRecovery';
+import {WalletCircleAuth} from './WalletCircleAuth';
 
 type Intent={action:'CONFIRM'|'BREACH'|'SETTLE'}|{action:'DISPUTE';reason:string;evidenceUrls:string[]}|{action:'RESOLVE';buyerPercent:number;notes:string};
 export interface ManagedOrderActionHandle {begin:(orderId:string,principal:string,intent:Intent)=>Promise<boolean>}
 export const ManagedOrderAction=forwardRef<ManagedOrderActionHandle,{onRecovered:()=>void}>(function ManagedOrderAction({onRecovered},ref){
- const {user,token}=useAuth(),{account,broadcastPreparedOperation,preflightPreparedOperation}=useWeb3(),{language,text}=useDealLanguage();
+ const {user,token,circleCredentials}=useAuth(),{account,walletMode,broadcastPreparedOperation,preflightPreparedOperation}=useWeb3(),{language,text}=useDealLanguage();
  const identity=JSON.stringify([user?.id,token,account?.toLowerCase()]),scope=useOperationScope(identity);
- const [open,setOpen]=useState(false),[operation,setOperation]=useState<TransactionOperation|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState<UiMessage|null>(null);
+ const [open,setOpen]=useState(false),[operation,setOperation]=useState<TransactionOperation|null>(null),[busy,setBusy]=useState(false),[circleAuthBusy,setCircleAuthBusy]=useState(false),[error,setError]=useState<UiMessage|null>(null);
  useLayoutEffect(()=>{setOpen(false);setOperation(null);setBusy(false);setError(null);},[identity]);
  const key=(orderId:string)=>`groupdeal_order_action:${user?.id}:${orderId}`;
  useImperativeHandle(ref,()=>({begin:async(orderId,principal,intent)=>{
@@ -57,17 +58,18 @@ export const ManagedOrderAction=forwardRef<ManagedOrderActionHandle,{onRecovered
    try{const response=await operationRequest<{operation:TransactionOperation}>(token,`/api/transactions/${operation.id}`);if(ticket.current()){const current=requireMatchingOperation(response,operation);if(current.phase!=='PROJECTED')setOperation(current);}}catch{/* Keep the exact intent and broadcast checkpoint. */}
   }finally{if(ticket.current()){setBusy(false);ticket.finish();}}
  };
- const hash=operation&&(operation.txHash||(user?localBroadcast(user.id,operation.id):undefined)),matches=operation?.principal.toLowerCase()===account?.toLowerCase();
+ const hash=operation&&(operation.txHash||(user?localBroadcast(user.id,operation.id):undefined)),matches=operation?.principal.toLowerCase()===account?.toLowerCase(),needsCircleAuth=walletMode==='CIRCLE_EMBEDDED'&&!circleCredentials&&operation?.phase==='PREPARED'&&!hash;
  const money=(value?:string)=>{try{return value!==undefined&&/^\d+$/.test(value)?displayUSDC(value):text('Chưa xác minh','Unverified');}catch{return text('Chưa xác minh','Unverified');}};
- return open?<DialogSurface transaction busy={busy} label={text('Kiểm tra thao tác trên Arc','Review action on Arc')} onClose={()=>setOpen(false)}>
+ return open?<DialogSurface transaction busy={busy||circleAuthBusy} label={text('Kiểm tra thao tác trên Arc','Review action on Arc')} onClose={()=>setOpen(false)}>
   <h2>{text('Kiểm tra thao tác trên Arc','Review action on Arc')}</h2>
+  {needsCircleAuth&&<WalletCircleAuth en={language==='en'} onBusy={setCircleAuthBusy} onReady={()=>{setError(null);}}/>}
   {operation&&<><h3>{operationActionLabel(operation.action,language)}</h3><p className="address-value">Order: {operation.resourceId} · Principal: {operation.principal}</p>
    <p>{text('Quote tại block','Quote at block')} {operation.orderQuote?.blockNumber}: <strong>{money(operation.orderQuote?.remainingGross)} USDC</strong> {text('chưa phân bổ.','unallocated.')}</p>
    {operation.orderQuote?.buyerShare!==undefined&&<p>Buyer: <strong>{money(operation.orderQuote.buyerShare)} USDC</strong>; seller: <strong>{money(operation.orderQuote.sellerShare)} USDC</strong>.</p>}
    <p>{text('Bằng chứng riêng được lưu trước chữ ký. Chỉ receipt và projection đã xác minh mới hoàn tất thao tác.','Private evidence is stored before signing. Only a verified receipt and projection complete this action.')}</p>
    {operation.action==='CONFIRM'&&<p>{text('Xác nhận nhận hàng sẽ phân bổ tiền cho người bán và kết thúc quyền mở tranh chấp của order này.','Confirming delivery allocates funds to the seller and ends the right to open a dispute for this order.')}</p>}
    <div className="action-row">
-    {operation.phase==='PREPARED'&&!hash&&<button className="btn btn-primary" disabled={busy||!matches} onClick={()=>void act(true)}>{text('Ký thao tác đã kiểm tra','Sign reviewed action')}</button>}
+    {operation.phase==='PREPARED'&&!hash&&<button className="btn btn-primary" disabled={busy||circleAuthBusy||!matches||needsCircleAuth} onClick={()=>void act(true)}>{text('Ký thao tác đã kiểm tra','Sign reviewed action')}</button>}
     {hash&&!['PROJECTED','REVERTED','SUPERSEDED'].includes(operation.phase)&&<button className="btn btn-primary" disabled={busy} onClick={()=>void act(false)}>{text('Kiểm tra receipt và phục hồi thao tác','Verify receipt and recover action')}</button>}
     {operation.phase==='AWAITING_SIGNATURE'&&!hash&&<p role="status">{text('Đang chờ ví trả hash. Lấy hash từ lịch sử ví để phục hồi intent hiện tại.','Awaiting a wallet hash. Obtain the hash from wallet history to recover this intent.')}</p>}
    </div>
