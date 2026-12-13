@@ -13,6 +13,7 @@ import { BridgeKind, BridgeOperation, BridgeSafetyError, bridgeExplorer, bridgeR
 import { BridgeInspection, BridgeJournal, assertBridgeSourceAvailable, attachBridgeRecoveryHash, guardedBridgeProvider,
   inspectBridgeJournal, loadBridgeJournal, newBridgeJournal, saveBridgeJournal, withBridgeLocks } from '../services/bridgeJournal';
 import { uiMessage, UiError, UiMessage, messageText } from '../utils/uiMessage';
+import { acquireModalLock, isDialogBackdropClick, trapDialogTab } from '../utils/modalLock';
 import {signerHoldMessage} from '../services/signerHoldMessage';
 import { X, Coins, ArrowRightLeft, ExternalLink, Fuel, Copy, Check } from 'lucide-react';
 import {BridgeFeeReview} from './BridgeFeeReview';
@@ -100,11 +101,22 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
       expected.account?.toLowerCase() === scope.current.account?.toLowerCase() && expected.token === scope.current.token && expected.id === scope.current.id;
   };
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(copyTimer.current); }; }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen) return;
-    const node = dialog.current, previous = document.activeElement as HTMLElement|null, overflow = document.body.style.overflow;
-    node?.showModal(); document.body.style.overflow = 'hidden';
-    return () => { node?.close(); document.body.style.overflow = overflow; if (previous?.isConnected) previous.focus(); };
+    const node = dialog.current, previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const openHref = window.location.href, openX = window.scrollX, openY = window.scrollY;
+    const releaseLock = acquireModalLock();
+    if (node && !node.open) node.showModal();
+    if (node) node.scrollTop = 0;
+    document.getElementById('funding-title')?.focus({ preventScroll: true });
+    return () => {
+      if (node?.open) node.close();
+      releaseLock();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      if (window.location.href === openHref && (window.scrollX !== openX || window.scrollY !== openY)) {
+        window.scrollTo({ left: openX, top: openY, behavior: 'instant' });
+      }
+    };
   }, [isOpen]);
   useEffect(() => { setQuote(null); }, [source, amount, account, token]);
   useEffect(() => { if (isOpen && requiredUsdc) { setTab('FAUCET'); setAmount(requiredUsdc); } }, [isOpen, requiredUsdc]);
@@ -290,16 +302,11 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
   if (!isOpen) return null;
   return createPortal(
     <dialog ref={dialog} className="funding-dialog" aria-labelledby="funding-title" onCancel={event => { event.preventDefault(); onCloseRef.current(); }} onClick={event => {
-      const box = event.currentTarget.getBoundingClientRect();
-      if (event.target === event.currentTarget && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) onClose();
+      if (isDialogBackdropClick(event)) onClose();
     }} onKeyDown={event => {
-      if (event.key !== 'Tab') return;
-      const nodes = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled)')].filter(node => node.getClientRects().length);
-      const first = nodes[0], last = nodes[nodes.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      trapDialogTab(event.nativeEvent, event.currentTarget, document.getElementById('funding-title'));
     }}>
-      <div className="modal-header"><h2 id="funding-title"><Coins size={22} aria-hidden="true" />{text('Nạp USDC — Arc Testnet','Add USDC — Arc Testnet')}</h2><button type="button" className="modal-close" onClick={onClose} aria-label={text('Đóng nạp USDC','Close funding')}><X size={18} /></button></div>
+      <div className="modal-header"><h2 id="funding-title" tabIndex={-1}><Coins size={22} aria-hidden="true" />{text('Nạp USDC — Arc Testnet','Add USDC — Arc Testnet')}</h2><button type="button" className="modal-close" onClick={onClose} aria-label={text('Đóng nạp USDC','Close funding')}><X size={18} /></button></div>
       <div className="funding-balance"><div><span>{text('Số dư ví người mua (Arc Testnet)','Buyer wallet balance (Arc Testnet)')}</span><strong className="font-mono">{!account ? text('Chưa kết nối ví','No connected wallet') : usdcBalance === null ? text('Đang tải số dư...','Loading balance...') : `${usdcBalance} USDC`}</strong></div><span><Fuel size={14} aria-hidden="true" />{text('Gas trừ từ cùng số dư','Gas uses the same balance')}</span></div>
       {balanceError && <p role="status">{text('Chưa đọc được số dư mới. Kiểm tra lại trước khi mua.','The latest balance could not be read. Check again before buying.')}</p>}
       <p>{text('Tiền mua hàng và gas trên Arc cùng sử dụng USDC. Nạp tiền không tạo đơn hàng.','Purchases and gas on Arc use the same USDC balance. Funding does not create an order.')}</p>

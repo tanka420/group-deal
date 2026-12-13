@@ -6,6 +6,7 @@ import { useLanguage } from "../context/LanguageContext";
 import { useWeb3 } from "../context/Web3Context";
 import { WalletManager } from "./WalletManager";
 import { focusPageElement } from "../utils/focus";
+import { acquireModalLock, trapDialogTab } from "../utils/modalLock";
 import { authErrorMessage, authProgressText, requiresWalletReload } from "../services/authPresentation";
 import { messageText, type UiMessage } from "../utils/uiMessage";
 
@@ -44,11 +45,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   useLayoutEffect(() => {
     if (!isOpen) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const app = document.getElementById("root"), wasInert = app?.inert;
-    const overflow = document.body.style.overflow;
-    if (app) app.inert = true;
-    document.body.style.overflow = "hidden";
-    heading.current?.focus();
+    const releaseLock = acquireModalLock({ inertApp: true });
+    heading.current?.focus({ preventScroll: true });
     // Provider approval portals stay usable outside the inert application root.
     const providerOpen = () => {
       if (actionRef.current === "VERIFY" || actionRef.current === "WALLET") return true;
@@ -69,13 +67,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     const keydown = (event: KeyboardEvent) => {
       if (providerOpen() || !panel.current?.contains(event.target as Node)) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeRef.current(); return; }
-      if (event.key !== "Tab") return;
-      const controls = Array.from(panel.current.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])'))
-        .filter(el => el.getClientRects().length > 0 && !el.closest("[hidden],[inert]"));
-      const first = controls[0], last = controls[controls.length - 1];
-      if (!first || !last) { event.preventDefault(); heading.current?.focus(); return; }
-      if (event.shiftKey && (document.activeElement === first || !controls.includes(document.activeElement as HTMLElement))) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      trapDialogTab(event, panel.current, heading.current);
     };
     document.addEventListener("keydown", keydown, true);
     document.addEventListener("focusin", revealControl);
@@ -83,8 +75,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       document.removeEventListener("keydown", keydown, true);
       document.removeEventListener("focusin", revealControl);
       cancelAnimationFrame(focusFrame);
-      if (app) app.inert = Boolean(wasInert);
-      document.body.style.overflow = overflow;
+      releaseLock();
       if (previous?.isConnected) focusPageElement(previous);
     };
   }, [isOpen]);

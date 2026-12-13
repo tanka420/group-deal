@@ -1,7 +1,8 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ethers} from 'ethers';
 import {useDealLanguage} from './DealPresentation';
+import {acquireModalLock,trapDialogTab} from '../utils/modalLock';
 import {readCallBudget,assertReviewedCallBudget,purchaseBudgetIsFresh,type CallBudgetInput,type CallBudget} from '../services/checkout';
 import type {CircleIntent} from '../services/circleFeeReview';
 export type ExternalFeeRequest=CallBudgetInput&{id:string;intent:CircleIntent;assertCurrent:()=>void};
@@ -9,7 +10,7 @@ const labels={USDC_APPROVE:['Cấp quyền USDC','Approve USDC'],CREATE_CAMPAIGN
 export function ExternalFeeReviewModal({request,onApprove,onCancel}:{request:ExternalFeeRequest;onApprove:(budget:CallBudget)=>void;onCancel:()=>void}){
  const {text}=useDealLanguage(),dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
  const [view,setView]=useState<{phase:'loading'|'ready'|'unavailable';budget?:CallBudget}>({phase:'loading'}),[version,setVersion]=useState(0),[agreed,setAgreed]=useState(false),[now,setNow]=useState(Date.now());
- useEffect(()=>{const el=dialog.current,previous=document.activeElement instanceof HTMLElement?document.activeElement:null;el?.showModal();heading.current?.focus({preventScroll:true});if(el)el.scrollTop=0;return()=>{el?.close();if(previous?.isConnected)previous.focus();};},[]);
+ useLayoutEffect(()=>{const el=dialog.current,previous=document.activeElement instanceof HTMLElement?document.activeElement:null,openHref=window.location.href,openX=window.scrollX,openY=window.scrollY,releaseLock=acquireModalLock();if(el&&!el.open)el.showModal();heading.current?.focus({preventScroll:true});if(el)el.scrollTop=0;const keydown=(event:KeyboardEvent)=>trapDialogTab(event,el,heading.current);el?.addEventListener('keydown',keydown);return()=>{el?.removeEventListener('keydown',keydown);if(el?.open)el.close();releaseLock();if(previous?.isConnected)previous.focus({preventScroll:true});if(window.location.href===openHref&&(window.scrollX!==openX||window.scrollY!==openY))window.scrollTo({left:openX,top:openY,behavior:'instant'});};},[]);
  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
  // Background tabs may suspend the interval; sync the display clock when the RPC read completes.
  useEffect(()=>{let current=true;setAgreed(false);setView({phase:'loading'});void Promise.resolve().then(()=>{request.assertCurrent();return readCallBudget(request);}).then(budget=>{request.assertCurrent();if(current){setNow(Date.now());setView({phase:'ready',budget});}}).catch(()=>{if(current)setView({phase:'unavailable'});});return()=>{current=false;};},[request,version]);

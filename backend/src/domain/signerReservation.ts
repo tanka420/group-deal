@@ -160,9 +160,17 @@ export async function prepareSignerAcquisition(state:SignerState,context:string|
  // Recheck every historical proof, including RELEASED records. Each needs at most
  // 20 reads (10 exact-call, 13 replacement, 15 BUY expiry, 18 bridge mint).
  // Size the finite budget to the bounded history; retain the 25s/30s deadlines.
- const reader=bounded(read,Math.max(128,20*historyCount)),records:SignerReservation[]=[];
- for(const entry of state.entries){if(entry===existing)continue;const fields=await completionFields(entry,reader,expiryDeployment);if(entry.record.phase!=='RELEASED')records.push(readSignerReservation({...entry.record,phase:'RELEASED',revision:entry.record.revision+1,...fields}));else if(fields.completion){const old=entry.record.completion;if(!old||['hash','nonce','blockNumber','blockHash','receiptStatus'].some(k=>String((old as any)[k]).toLowerCase()!==String((fields.completion as any)[k]).toLowerCase()))return fail('SIGNER_HISTORY_CHANGED')}}
- for(const legacy of state.unreserved??[]){const loan=readSignerReservation({version:1,id:signerReservationId(legacy),accountId:legacy.accountId,chainId:legacy.chainId,principal:legacy.principal,purpose:legacy.purpose,bindingHash:legacy.bindingHash,...(legacy.bridge?.authRecoveryContext?{authRecoveryContext:legacy.bridge.authRecoveryContext}:{}),createdAt:readAt,revision:0,phase:'ACTIVE'}),fields=await completionFields({record:loan,owner:legacy},reader,expiryDeployment);records.push(readSignerReservation({...loan,phase:'RELEASED',revision:1,...fields}))}
+ const reader=bounded(read,Math.max(128,20*historyCount)),records:SignerReservation[]=[],batchSize=6;
+ const priorEntries=state.entries.filter(entry=>entry!==existing);
+ for(let i=0;i<priorEntries.length;i+=batchSize){
+  const checked=await Promise.all(priorEntries.slice(i,i+batchSize).map(async entry=>({entry,fields:await completionFields(entry,reader,expiryDeployment)})));
+  for(const {entry,fields} of checked){if(entry.record.phase!=='RELEASED')records.push(readSignerReservation({...entry.record,phase:'RELEASED',revision:entry.record.revision+1,...fields}));else if(fields.completion){const old=entry.record.completion;if(!old||['hash','nonce','blockNumber','blockHash','receiptStatus'].some(k=>String((old as any)[k]).toLowerCase()!==String((fields.completion as any)[k]).toLowerCase()))return fail('SIGNER_HISTORY_CHANGED')}}
+ }
+ const legacyEntries=state.unreserved??[];
+ for(let i=0;i<legacyEntries.length;i+=batchSize){
+  const checked=await Promise.all(legacyEntries.slice(i,i+batchSize).map(async legacy=>{const loan=readSignerReservation({version:1,id:signerReservationId(legacy),accountId:legacy.accountId,chainId:legacy.chainId,principal:legacy.principal,purpose:legacy.purpose,bindingHash:legacy.bindingHash,...(legacy.bridge?.authRecoveryContext?{authRecoveryContext:legacy.bridge.authRecoveryContext}:{}),createdAt:readAt,revision:0,phase:'ACTIVE'});return{loan,fields:await completionFields({record:loan,owner:legacy},reader,expiryDeployment)}}));
+  for(const {loan,fields} of checked)records.push(readSignerReservation({...loan,phase:'RELEASED',revision:1,...fields}));
+ }
  const record=existing?.record??readSignerReservation({version:1,id:signerReservationId(owner),accountId:owner.accountId,chainId:owner.chainId,principal:owner.principal,purpose:owner.purpose,bindingHash:owner.bindingHash,...(context?{authRecoveryContext:context}:{}),createdAt:Date.now(),revision:0,phase:'ACTIVE'});if(!existing)records.push(record);return sealed(state,records,record,!existing,readAt,forReady);
 }
 export async function prepareSignerRelease(state:SignerState,id:string,read:ServerBridgeRead,expiryDeployment?:SignerExpiryDeployment):Promise<PreparedSignerMutation>{const readAt=Date.now(),entry=state.entries.find(e=>e.record.id===id);if(!entry)return fail('SIGNER_RESERVATION_NOT_FOUND',404);if(entry.record.phase==='RELEASED')return sealed(state,[],entry.record,false,readAt);const fields=await completionFields(entry,bounded(read),expiryDeployment),record=readSignerReservation({...entry.record,phase:'RELEASED',revision:entry.record.revision+1,...fields});return sealed(state,[record],record,false,readAt)}

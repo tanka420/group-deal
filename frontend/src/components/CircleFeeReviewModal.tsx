@@ -1,14 +1,15 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ethers} from 'ethers';
 import {useDealLanguage} from './DealPresentation';
+import {acquireModalLock,trapDialogTab} from '../utils/modalLock';
 import {assertCircleFeeBudget,circleFeeIsFresh,readCircleFeeBudget,type CircleFeeBudget,type CircleFeeRequest} from '../services/circleFeeReview';
 
 type View={phase:'loading'|'ready'|'unavailable';budget?:CircleFeeBudget};
 const labels={USDC_APPROVE:['Cấp quyền USDC','Approve USDC'],CREATE_CAMPAIGN:['Xuất bản deal','Publish deal'],COMMIT_BUY:['Cam kết mua','Commit purchase'],RECORD_DELIVERY:['Giao tài nguyên','Deliver resource'],CLAIM_BUYER:['Rút rebate và tiền hoàn','Withdraw rebates and refunds'],CLAIM_SELLER:['Rút doanh thu','Withdraw proceeds'],CONFIRM_RECEIPT:['Xác nhận nhận hàng','Confirm delivery'],OPEN_DISPUTE:['Mở tranh chấp','Open dispute'],CLAIM_DELIVERY_BREACH:['Yêu cầu hoàn tiền quá SLA','Request refund after SLA breach'],SETTLE_UNDISPUTED:['Quyết toán sau 48h','Settle after 48 hours'],RESOLVE_DISPUTE:['Phân xử','Resolve dispute']} as const;
 export function CircleFeeReviewModal({request,onApprove,onCancel}:{request:CircleFeeRequest;onApprove:(budget:CircleFeeBudget)=>void;onCancel:()=>void}){
  const {text}=useDealLanguage(),dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),[view,setView]=useState<View>({phase:'loading'}),[version,setVersion]=useState(0),[agreed,setAgreed]=useState(false),[now,setNow]=useState(Date.now());
- useEffect(()=>{const el=dialog.current,previous=document.activeElement instanceof HTMLElement?document.activeElement:null;el?.showModal();heading.current?.focus({preventScroll:true});if(el)el.scrollTop=0;return()=>{el?.close();if(previous?.isConnected)previous.focus();};},[]);
+ useLayoutEffect(()=>{const el=dialog.current,previous=document.activeElement instanceof HTMLElement?document.activeElement:null,openHref=window.location.href,openX=window.scrollX,openY=window.scrollY,releaseLock=acquireModalLock();if(el&&!el.open)el.showModal();heading.current?.focus({preventScroll:true});if(el)el.scrollTop=0;const keydown=(event:KeyboardEvent)=>trapDialogTab(event,el,heading.current);el?.addEventListener('keydown',keydown);return()=>{el?.removeEventListener('keydown',keydown);if(el?.open)el.close();releaseLock();if(previous?.isConnected)previous.focus({preventScroll:true});if(window.location.href===openHref&&(window.scrollX!==openX||window.scrollY!==openY))window.scrollTo({left:openX,top:openY,behavior:'instant'});};},[]);
  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
  useEffect(()=>{let current=true;setAgreed(false);setView({phase:'loading'});void readCircleFeeBudget(request,request.assertCurrent).then(budget=>{if(current)setView({phase:'ready',budget});},()=>{if(current)setView({phase:'unavailable'});});return()=>{current=false;};},[request,version]);
  const budget=view.phase==='ready'?view.budget:undefined,fresh=budget&&circleFeeIsFresh(budget,now),canAgree=Boolean(fresh&&budget?.shortfall===0n),format=(n:bigint)=>ethers.formatUnits(n,18)+' USDC';

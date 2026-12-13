@@ -11,17 +11,17 @@
  --shadow-sm:none;--shadow-md:0 8px 24px #0000000d;--shadow-lg:0 12px 36px #0000001a;
 }
 .app-container{background:#fff;font-family:var(--font-body);font-size:14px;line-height:1.7;font-variant-numeric:tabular-nums;}
-:is(.app-container,.modal-overlay) ::selection{background:#dce7ff;color:#142b50}
-:is(.app-container,.modal-overlay) :is(input,textarea){caret-color:var(--primary)}
+:is(.app-container,.modal-overlay,dialog:modal) ::selection{background:#dce7ff;color:#142b50}
+:is(.app-container,.modal-overlay,dialog:modal) :is(input,textarea){caret-color:var(--primary)}
 .app-container :is(h1,h2,h3){letter-spacing:-.035em;text-wrap:balance;line-height:1.25}
-:is(.app-container,.modal-overlay) :is(a,button,input,select,summary):focus-visible{outline:3px solid var(--primary);outline-offset:4px}
+:is(.app-container,.modal-overlay,dialog:modal) :is(a,button,input,select,summary):focus-visible{outline:3px solid var(--primary);outline-offset:4px}
 .app-container a{text-underline-offset:5px}
-:is(.app-container,.modal-overlay) .btn{font-family:var(--font-body);font-size:13px;font-weight:600;min-height:46px;border-radius:8px;box-shadow:none;transform:none;transition:background-color .15s}
-:is(.app-container,.modal-overlay) .btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
-:is(.app-container,.modal-overlay) .btn-primary:hover:not(:disabled){background:var(--primary-dark);box-shadow:none;transform:none}
-:is(.app-container,.modal-overlay) .btn:disabled{opacity:.55;cursor:not-allowed}
-:is(.app-container,.modal-overlay) .btn-secondary{background:#fff;border-color:var(--border-medium);color:var(--text-primary)}
-:is(.app-container,.modal-overlay) .btn-secondary:hover{background:#f1f5fc}
+:is(.app-container,.modal-overlay,dialog:modal) .btn{font-family:var(--font-body);font-size:13px;font-weight:600;min-height:46px;border-radius:8px;box-shadow:none;transform:none;transition:background-color .15s}
+:is(.app-container,.modal-overlay,dialog:modal) .btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
+:is(.app-container,.modal-overlay,dialog:modal) .btn-primary:hover:not(:disabled){background:var(--primary-dark);box-shadow:none;transform:none}
+:is(.app-container,.modal-overlay,dialog:modal) .btn:disabled{opacity:.55;cursor:not-allowed}
+:is(.app-container,.modal-overlay,dialog:modal) .btn-secondary{background:#fff;border-color:var(--border-medium);color:var(--text-primary)}
+:is(.app-container,.modal-overlay,dialog:modal) .btn-secondary:hover{background:#f1f5fc}
 .app-container .text-link{display:inline-flex;align-items:center;gap:12px;min-height:44px;color:var(--text-primary);font-size:14px;font-weight:600;text-decoration:none}
 .app-container .text-link:hover{text-decoration:underline}
 .app-container .header{background:#fff;border-bottom:1px solid var(--border-subtle);backdrop-filter:none}

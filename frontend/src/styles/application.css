@@ -43,7 +43,7 @@
 .badge-verified-seller { color:#0758c9; background:#eef4ff; border-color:#c3d8f6; }
 .badge-verified-rights { color:#087a48; background:#e8faef; border-color:#b5dec7; }
 .app-page .glass-card { background:white; }
-.ui-dialog { position:fixed; inset:0; width:min(680px,calc(100vw - 2rem)); max-width:none; max-height:calc(100dvh - 2rem); margin:auto; padding:1.5rem; color:var(--text-primary); background:white; overflow:auto; }
+.ui-dialog { position:fixed; inset:0; width:min(680px,calc(100vw - 2rem)); max-width:none; max-height:calc(100dvh - 2rem); margin:auto; padding:1.5rem; color:var(--text-primary); background:white; overflow:auto; overscroll-behavior:contain; animation:none; }
 .ui-dialog::backdrop { background:rgb(16 26 51 / 50%); }
 .ui-dialog-close { position:sticky; top:0; float:right; z-index:2; background:white; margin-left:.75rem; min-width:44px; min-height:44px; }
 .ui-dialog .modal-header { min-height:44px; }

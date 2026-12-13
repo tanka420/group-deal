@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, AlertTriangle, ExternalLink, Loader2 } from "lucide-react";
 import { useLanguage } from "../context/LanguageContext";
 import { useDealLanguage } from "./DealPresentation";
 import { focusPageElement } from "../utils/focus";
+import { acquireModalLock, trapDialogTab } from "../utils/modalLock";
 
 export type TxStep = "AUTH" | "READY" | "APPROVE" | "BROADCAST" | "SYNCING" | "PENDING_CHECK" | "CONFIRMED" | "REVERTED" | "FAILED" | "EXPIRED";
 interface TxTrackerModalProps { isOpen:boolean;step:TxStep;txHash:string|null;errorMessage:string|null;onClose:()=>void;onCheck?:()=>void;returnFocus?:()=>HTMLElement|null; }
@@ -21,10 +22,10 @@ export function TxTrackerModal({isOpen,step,txHash,errorMessage,onClose,onCheck,
   const confirmed=step==="CONFIRMED",failed=["REVERTED","FAILED","EXPIRED"].includes(step),closable=confirmed||failed||step==="PENDING_CHECK";
   const stage=confirmed||["SYNCING","PENDING_CHECK"].includes(step)?3:["AUTH","READY"].includes(step)?1:2;
   closeState.current={closable,onClose,returnFocus};
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!isOpen)return;
-    const previous=document.activeElement instanceof HTMLElement?document.activeElement:null,app=document.getElementById('root'),wasInert=app?.inert,overflow=document.body.style.overflow;
-    if(app)app.inert=true;document.body.style.overflow='hidden';heading.current?.focus();
+    const previous=document.activeElement instanceof HTMLElement?document.activeElement:null,releaseLock=acquireModalLock({inertApp:true});
+    heading.current?.focus({preventScroll:true});
     setProviderHandoff(providerWindowOpen());
     const sync=()=>{const open=providerWindowOpen();if(open===handoff.current)return;handoff.current=open;setProviderHandoff(open);};
     // SDK portals live outside #root. A native showModal() would make them
@@ -33,17 +34,12 @@ export function TxTrackerModal({isOpen,step,txHash,errorMessage,onClose,onCheck,
     const keydown=(event:KeyboardEvent)=>{
       if(providerWindowOpen()||!dialog.current?.contains(event.target as Node))return;
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(closeState.current.closable)closeState.current.onClose();return;}
-      if(event.key!=='Tab')return;
-      const controls=Array.from(dialog.current.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],summary,[tabindex]:not([tabindex="-1"])')).filter(el=>el.getClientRects().length>0&&!el.closest('[hidden],[inert]'));
-      const first=controls[0],last=controls[controls.length-1];if(!first||!last){event.preventDefault();heading.current?.focus();return;}
-      const active=document.activeElement as HTMLElement;
-      if(event.shiftKey&&(active===first||!controls.includes(active))){event.preventDefault();last.focus();}
-      else if(!event.shiftKey&&(active===last||!controls.includes(active))){event.preventDefault();first.focus();}
+      trapDialogTab(event,dialog.current,heading.current);
     };
     document.addEventListener('keydown',keydown,true);
-    return()=>{observer.disconnect();document.removeEventListener('keydown',keydown,true);handoff.current=false;if(app)app.inert=Boolean(wasInert);document.body.style.overflow=overflow;const target=closeState.current.returnFocus?.()??previous;if(target?.isConnected)focusPageElement(target);};
+    return()=>{observer.disconnect();document.removeEventListener('keydown',keydown,true);handoff.current=false;releaseLock();const target=closeState.current.returnFocus?.()??previous;if(target?.isConnected)focusPageElement(target);};
   },[isOpen]);
-  useEffect(()=>{if(isOpen&&!providerHandoff)heading.current?.focus();},[isOpen,providerHandoff]);
+  useEffect(()=>{if(isOpen&&!providerHandoff)heading.current?.focus({preventScroll:true});},[isOpen,providerHandoff]);
   if(!isOpen)return null;
   const title=confirmed?t("txConfirmed"):step==="EXPIRED"?t("authorizationExpired"):failed?text("Giao dịch thất bại","Transaction failed"):step==="PENDING_CHECK"?text("Cần kiểm tra giao dịch cũ","Previous transaction needs review"):text("Đang xử lý trên Arc Testnet…","Processing on Arc Testnet…");
   const descriptions:Record<TxStep,string>={

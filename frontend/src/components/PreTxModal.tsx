@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { X, ShieldCheck, Fuel } from "lucide-react";
 import { DealKeyFacts, ProductGallery, PriceDisplay, PriceTierRail, purchaseIssue, issueText, useDealLanguage } from "./DealPresentation";
-import { focusPageElement } from "../utils/focus";
+import { acquireModalLock, isDialogBackdropClick, trapDialogTab } from "../utils/modalLock";
 import { defaultJoinSelection, fitJoinSelection, type JoinSelection } from "../services/joinDraft";
 import {PurchaseBudgetReview,usePurchaseBudgetReview} from './PurchaseBudgetReview';
 import {purchaseBudgetIsFresh} from '../services/checkout';
@@ -26,6 +27,7 @@ export const PreTxModal: React.FC<PreTxModalProps> = ({ isOpen, onClose, campaig
   const [acceptedReview, setAcceptedReview] = useState("");
   const [now, setNow] = useState(()=>Math.floor(Date.now()/1000));
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const selectionRef = useRef(initialSelection);
   selectionRef.current = initialSelection;
   const previewPrice=campaign?.tiers?.[campaign.currentUnlockedTier]?.price??campaign?.tiers?.[0]?.price??'0';
@@ -38,13 +40,32 @@ export const PreTxModal: React.FC<PreTxModalProps> = ({ isOpen, onClose, campaig
   };
   useEffect(()=>{if(!isOpen)return;setNow(Math.floor(Date.now()/1000));const timer=window.setInterval(()=>setNow(Math.floor(Date.now()/1000)),1000);return()=>window.clearInterval(timer);},[isOpen]);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !campaign) return;
     const restored = fitJoinSelection(selectionRef.current ?? defaultJoinSelection, campaign);
     setQuantity(restored.quantity); setRequireEarlySlot(restored.requireEarlySlot); setAgreed(false); setAcceptedReview(""); setPaymentSource(restored.paymentSource);
-    const previous = document.activeElement as HTMLElement | null;
-    dialog.current?.showModal();
-    return () => { dialog.current?.close(); if (previous?.isConnected) focusPageElement(previous); };
   }, [isOpen, campaign?.id, campaign?.termsHash, reviewIdentity]);
+  useLayoutEffect(() => {
+    if (!isOpen || !campaign) return;
+    const node = dialog.current;
+    if (!node) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const openHref = window.location.href, openX = window.scrollX, openY = window.scrollY;
+    const releaseLock = acquireModalLock();
+    if (!node.open) node.showModal();
+    node.scrollTop = 0;
+    heading.current?.focus({ preventScroll: true });
+    const keydown = (event: KeyboardEvent) => trapDialogTab(event, node, heading.current);
+    node.addEventListener("keydown", keydown);
+    return () => {
+      node.removeEventListener("keydown", keydown);
+      if (node.open) node.close();
+      releaseLock();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      if (window.location.href === openHref && (window.scrollX !== openX || window.scrollY !== openY)) {
+        window.scrollTo({ left: openX, top: openY, behavior: "instant" });
+      }
+    };
+  }, [isOpen, Boolean(campaign)]);
   if (!isOpen || !campaign) return null;
   const currentTier = campaign.tiers[campaign.currentUnlockedTier] || campaign.tiers[0];
   const unit = BigInt(currentTier.price), lowest = BigInt(campaign.tiers[campaign.tiers.length-1].price);
@@ -56,8 +77,8 @@ export const PreTxModal: React.FC<PreTxModalProps> = ({ isOpen, onClose, campaig
   const budgetReady=()=>requiresSignIn||!!(budget&&budgetView.key===budgetKey&&purchaseBudgetIsFresh(budget)&&budget.account.toLowerCase()===budgetAccount?.toLowerCase()&&budget.grossUsdc===gross);
   const reviewKey=JSON.stringify([campaign.id,campaign.termsHash,currentTier.price,quantity,paymentSource,requireEarlySlot,campaign.product,campaign.deliverySlaSeconds,campaign.platformFeeBps,reviewIdentity,budget?.requestedAt,budget?.balance.toString(),budget?.required.toString()]);
   const consent=agreed&&acceptedReview===reviewKey&&budgetReady();
-  return <dialog ref={dialog} className="modal-content join-dialog" aria-labelledby="join-title" onCancel={event => { event.preventDefault(); if (!isLoading) onClose(); }}>
-    <div className="modal-header"><div><p className="eyebrow">{text("Tham gia deal", "Join deal")} · Arc Testnet</p><h2 id="join-title">{text("Xác nhận cam kết mua", "Confirm your commitment")}</h2></div><button className="modal-close" aria-label={text("Đóng xác nhận mua", "Close purchase confirmation")} disabled={isLoading} onClick={onClose}><X size={20}/></button></div>
+  return createPortal(<dialog ref={dialog} className="modal-content join-dialog" aria-labelledby="join-title" onCancel={event => { event.preventDefault(); if (!isLoading) onClose(); }} onClick={event => { if (!isLoading && isDialogBackdropClick(event)) onClose(); }}>
+    <div className="modal-header"><div><p className="eyebrow">{text("Tham gia deal", "Join deal")} · Arc Testnet</p><h2 id="join-title" ref={heading} tabIndex={-1}>{text("Xác nhận cam kết mua", "Confirm your commitment")}</h2></div><button className="modal-close" aria-label={text("Đóng xác nhận mua", "Close purchase confirmation")} disabled={isLoading} onClick={onClose}><X size={20}/></button></div>
     <ol className="join-steps" aria-label={text("Tiến trình mua", "Purchase progress")}><li aria-current="step"><span>1</span>{text("Kiểm tra cam kết", "Review commitment")}</li><li><span>2</span>{text("Ký giao dịch", "Sign transaction")}</li><li><span>3</span>{text("Xác minh đơn", "Verify order")}</li></ol>
     {blocked && <p role="alert" className="notice notice-error">{blocked}</p>}
     {reviewNotice && <p role="status" className="notice">{reviewNotice}</p>}
@@ -72,5 +93,5 @@ export const PreTxModal: React.FC<PreTxModalProps> = ({ isOpen, onClose, campaig
     <details className="join-terms"><summary>{text("Xem license và điều khoản trước khi đồng ý", "Read the license and terms before agreeing")}</summary><p>{campaign.product?.license?.usageTerms || text("License chưa được ghim", "Pinned license unavailable")}</p><p>{campaign.product?.supportPolicy}</p><dl className="detail-list"><dt>{text("Hash điều khoản", "Terms hash")}</dt><dd className="address-value">{campaign.termsHash}</dd></dl></details>
     <label className="checkbox-row join-agreement"><input type="checkbox" disabled={isLoading || !!blocked || !budgetReady()} checked={consent} onChange={event => {setAgreed(event.target.checked);setAcceptedReview(event.target.checked?reviewKey:"");}}/><span>{text("Tôi đã đọc license và điều khoản; đồng ý cam kết số tiền vào escrow và phí mạng riêng. Giá và điều kiện được kiểm lại trước ký.", "I have read the license and terms and agree to the escrow commitment and separate network fee. Price and eligibility are checked again before signing.")}</span></label>
     <button className="btn btn-primary join-submit" disabled={!consent || isLoading || !!blocked || !budgetReady()} onClick={() => {if(consent&&!blocked&&!isLoading&&budgetReady())onConfirm({ quantity, requireEarlySlot, paymentSource });}}>{isLoading ? text("Đang xử lý trên Arc…", "Processing on Arc…") : requiresSignIn ? text("Đăng nhập để tiếp tục", "Sign in to continue") : paymentSource === "OTHER_USDC" || !!budget?.shortfall ? text("Tiếp tục: báo giá và nạp USDC", "Continue: quote and fund USDC") : text("Approve USDC & Cam kết mua", "Approve USDC & commit")}</button>
-  </dialog>;
+  </dialog>, document.body);
 };

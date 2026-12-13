@@ -1,4 +1,4 @@
-.funding-dialog{margin:auto;border:1px solid var(--border-medium);border-radius:var(--radius-xl);background:var(--bg-card);color:var(--text-primary);padding:1.25rem;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box;box-shadow:var(--shadow-lg);font-size:1rem}
+.funding-dialog{position:fixed;inset:0;margin:auto;border:1px solid var(--border-medium);border-radius:var(--radius-xl);background:var(--bg-card);color:var(--text-primary);padding:1.25rem;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;box-shadow:var(--shadow-lg);font-size:1rem}
 .funding-dialog::backdrop{background:rgba(15,23,42,.48)}
 .funding-dialog h2{font-size:1.2rem;display:flex;gap:.5rem;align-items:center;line-height:1.5}
 .funding-dialog .modal-header{position:sticky;top:-1.25rem;padding:.75rem 0;background:var(--bg-card);z-index:1}
