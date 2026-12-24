@@ -22,7 +22,15 @@ import {configureBridgeAdapter} from '../services/bridgeAdapter';
 import {BridgeServerClient,serverBridgeMessage,serverBridgeJournal,saveServerBridgeJournal,type ServerBridgeRecord} from '../services/bridgeServer';
 import '../styles/funding.css';
 
-interface FundingModalProps { isOpen: boolean; onClose: () => void; requiredUsdc?: string; onContinueCheckout?: () => void }
+export type FundingMethod = 'FAUCET' | 'BRIDGE';
+interface FundingModalProps {
+  initialTab?: FundingMethod;
+  isOpen: boolean;
+  onClose: () => void;
+  requiredUsdc?: string;
+  onContinueCheckout?: () => void;
+  walletSnapshot?: {usdc: string; refresh: () => Promise<void>};
+}
 type PreparedQuote = { operation: BridgeOperation; estimate: BridgeEstimateResult; expiresAt: number };
 let circleAppKitPromise: Promise<AppKit> | null = null;
 async function getCircleAppKit(): Promise<AppKit> {
@@ -61,14 +69,16 @@ function fundingError(error: unknown): UiMessage {
 }
 const issue = (vi: string, en: string): never => { throw new UiError(uiMessage(vi, en)); };
 
-export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, requiredUsdc, onContinueCheckout }) => {
+export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET', isOpen, onClose, requiredUsdc, onContinueCheckout, walletSnapshot }) => {
   const { language } = useLanguage();
   const text = (vi: string, en: string) => language === 'vi' ? vi : en;
   const show = (message: UiMessage) => messageText(message, language);
-  const { account, usdcBalance, balanceError, refreshBalance } = useWeb3();
+  const { account, usdcBalance: arcUsdc, balanceError, refreshBalance: refreshArc } = useWeb3();
+  const usdcBalance = walletSnapshot?.usdc ?? arcUsdc;
+  const refreshBalance = () => Promise.all([refreshArc(), walletSnapshot?.refresh()]);
   const { token, user, getSessionEpoch } = useAuth();
   const external = useExternalWallet();const externalRef=useRef(external);externalRef.current=external;
-  const [tab, setTab] = useState<'FAUCET'|'BRIDGE'|'ONRAMP'>('FAUCET');
+  const [tab, setTab] = useState<FundingMethod>(initialTab);
   const [source, setSource] = useState<BridgeSource>('Ethereum_Sepolia');
   const [amount, setAmount] = useState('1');
   const [quote, setQuote] = useState<PreparedQuote|null>(null);
@@ -83,6 +93,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
   const [busy, setBusy] = useState(false), [faucetBusy, setFaucetBusy] = useState(false);
   const [progress, setProgress] = useState<UiMessage|null>(null), [error, setError] = useState<UiMessage|null>(null);
   const [faucetMessage, setFaucetMessage] = useState<UiMessage|null>(null);
+  const [shortfall, setShortfall] = useState<{sender: string; network: string} | null>(null);
   const [recoveryKind, setRecoveryKind] = useState<BridgeKind>('burn'), [recoveryHash, setRecoveryHash] = useState('');
   const [copied, setCopied] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null), busyRef = useRef(false), alive = useRef(true), copyTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -118,8 +129,22 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
       }
     };
   }, [isOpen]);
-  useEffect(() => { setQuote(null); }, [source, amount, account, token]);
-  useEffect(() => { if (isOpen && requiredUsdc) { setTab('FAUCET'); setAmount(requiredUsdc); } }, [isOpen, requiredUsdc]);
+  useEffect(() => {
+    setQuote(null); setShortfall(null);
+  }, [source, amount, account, token, isOpen, external.address]);
+  useEffect(() => {
+    if (!quote) return;
+    const timer = setTimeout(() => {
+      setQuote(null);
+      setProgress(uiMessage('Báo giá đã hết hạn. Hãy lấy báo giá mới.', 'The quote expired. Request a new quote.'));
+    }, Math.max(0, quote.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [quote]);
+  useEffect(() => {
+    if (isOpen) {
+      setTab(initialTab); setFaucetMessage(null); setAmount(requiredUsdc || '1');
+    }
+  }, [isOpen, initialTab, requiredUsdc, account, token]);
   useEffect(() => {
     setInspection({ state: 'UNKNOWN' }); setJournal(null); setError(null); setProgress(null); setRecoveryHash(''); setRecordFault(false); setCopied(false);setServerRecord(null);setServerReady(false);
     if (!account || !isOpen) return;
@@ -175,11 +200,12 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
     finally { busyRef.current = false; if (alive.current) setBusy(false); }
   };
   const execute = async (retry = false) => {
-    if (!retry) return; // New bridge entry is Coming soon; retain existing burn/mint recovery.
+    if (!retry && (unresolved || !external.configured)) return;
     if (busyRef.current || !account || !token || !user) return;
     const sessionCurrent=capture();let capturedProvider:typeof external.provider;const current=()=>{if(!sessionCurrent())return false;try{return !capturedProvider||externalRef.current.getProvider()===capturedProvider;}catch{return false;}},recipient=account;
     let own: BridgeJournal|null = null;
     let serverHold:BridgeSafetyError|undefined;
+    setShortfall(null);
     busyRef.current = true; setBusy(true); setError(null); setProgress(uiMessage('Đang chuẩn bị bridge và kiểm tra ví...', 'Preparing the bridge and checking the wallet...'));
     const assertCurrent = () => { if (!current()) throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED'); };
     try {
@@ -236,7 +262,10 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
         if (!retry) {
           const usdc = new ethers.Contract(bridgeSources[operation.source].usdc, ['function balanceOf(address) view returns (uint256)'], sourceProvider);
           const [balance, native] = await Promise.all([usdc.balanceOf(sender), sourceProvider.getBalance(sender)]); assertCurrent();
-          if (balance < parseUsdc(amount)) issue('Không đủ USDC trên mạng nguồn để bridge.', 'The source wallet has insufficient USDC for the bridge.');
+          if (balance < parseUsdc(amount)) {
+            setShortfall({sender, network: bridgeSources[operation.source].label});
+            issue('Ví nguồn không đủ USDC. Chọn đúng mạng nguồn trên Circle Faucet.', 'Insufficient source USDC. Select the source network on Circle Faucet.');
+          }
           if (native === 0n) issue(`Ví nguồn không có ETH trên ${bridgeSources[operation.source].label}. Nạp ETH testnet trước khi bridge.`, `The source wallet has no ETH on ${bridgeSources[operation.source].label}. Add testnet ETH before bridging.`);
           const route = canonicalBridgeRoute(kit, operation);
           // User-controlled adapters resolve the connected signing address themselves.
@@ -249,13 +278,18 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
             (estimate.destination.recipientAddress || estimate.destination.address).toLowerCase() !== recipient.toLowerCase()) throw new BridgeSafetyError('BRIDGE_ROUTE_INVALID');
           const summary = bridgeQuoteSummary(estimate, source, amount);
           if (native < summary.sourceGas) issue('Không đủ ETH nguồn cho ngân sách gas.', 'Insufficient source ETH for the gas budget.');
-          if (summary.arcGas > 0n && await readArcBalance(sender) < summary.arcGas) issue('Ví ký mint cần USDC gas trên Arc. Nạp gas trước khi burn.', 'The mint signer needs USDC gas on Arc. Fund its gas before burning.');
-          assertCurrent();
+          const arcBalance = await readArcBalance(sender); assertCurrent();
+          if (arcBalance === 0n || arcBalance < summary.arcGas) {
+            setShortfall({sender, network: 'Arc Testnet'});
+            issue('Ví ký cần thêm USDC trên Arc để trả phí nhận tiền. Dùng faucet trước khi bridge.', 'The signing wallet needs USDC on Arc to pay the mint fee. Use the faucet before bridging.');
+          }
+          if (summary.arcGas === 0n) issue('Chưa xác định được phí nhận USDC trên Arc. Hãy lấy lại báo giá.', 'Arc mint gas is unavailable. Request a new quote.');
           const old = quote && JSON.stringify(quote.operation) === JSON.stringify(operation) ? bridgeQuoteSummary(quote.estimate, source, amount) : null;
           if (!quote || quote.expiresAt <= Date.now() || !old || summary.received < old.received || summary.sourceGas > old.sourceGas || summary.arcGas > old.arcGas) {
             setQuote({ operation, estimate, expiresAt: Date.now() + 60_000 });
-            setProgress(uiMessage('Báo giá đã sẵn sàng. Kiểm tra số nhận và gas rồi xác nhận; chưa gửi giao dịch.', 'The quote is ready. Review the received amount and gas before confirming; no transaction has been sent.')); return;
+            setProgress(null); return;
           }
+          setQuote(null);
           if(server&&['CHALLENGE','RESERVED'].includes(server.phase)&&!server.writes.length&&(server.phase==='RESERVED'||Date.now()<server.expiresAt)&&server.scope.source===operation.source&&server.scope.sender===operation.sender.toLowerCase()&&server.scope.amountBaseUnits===parseUsdc(operation.amount).toString()){own=serverBridgeJournal(server,previous);saveBridgeJournal(own);}else{own = newBridgeJournal(operation, previous);server=await api.create(own.id,operation);}assertCurrent();setServerRecord(server);setJournal(own);setInspection({state:'UNKNOWN'});
           if(server.phase==='CHALLENGE'){const challenge=server;if(Date.now()>=challenge.expiresAt)throw new BridgeSafetyError('BRIDGE_SOURCE_PROOF_EXPIRED');await new Promise<void>((resolve,reject)=>{sourceResolver.current={resolve,reject};setSourceProof(challenge);});assertCurrent();const [signedChain,signedAccounts]=await Promise.all([provider.request({method:'eth_chainId'}),provider.request({method:'eth_accounts'})]);assertCurrent();if(BigInt(String(signedChain))!==BigInt(bridgeSources[operation.source].chainId)||!Array.isArray(signedAccounts)||String(signedAccounts[0]).toLowerCase()!==operation.sender.toLowerCase())throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');const signature=await provider.request({method:'personal_sign',params:[ethers.hexlify(ethers.toUtf8Bytes(serverBridgeMessage(challenge))),operation.sender]});assertCurrent();if(typeof signature!=='string')throw new BridgeSafetyError('BRIDGE_SOURCE_PROOF_INVALID');server=await api.authorize(challenge,signature);assertCurrent();setServerRecord(server);}
           await kit.bridge({ ...params, quote: estimate.quote, invocationMeta: { traceId: own.id.replace(/-/g, ''), callers: [{ type: 'app', name: 'GroupDeal', version: '1.0.0' }] } });
@@ -281,17 +315,23 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
     if (!token || !account || faucetBusy) return;
     const current = capture(); setFaucetBusy(true); setFaucetMessage(null);
     try {
-      const response = await fetch('/api/faucet/usdc', { method: 'POST', signal: AbortSignal.timeout(25_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ address: account }) });
+      const response = await fetch('/api/faucet/usdc', { method: 'POST', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(25_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ address: account }) });
+      const result = response.status === 202 ? await response.json() : null;
       if (!current()) return;
-      if (!response.ok) issue('Faucet chưa nhận được yêu cầu. Có thể dùng trang Circle hoặc thử lại sau.', 'The faucet did not accept the request. Use the Circle page or retry later.');
+      if (response.status === 429) issue('Đã đạt giới hạn faucet. Kiểm tra số dư và thử lại sau.', 'Faucet limit reached. Check your balance and try again later.');
+      if (result?.status !== 'REQUESTED' || typeof result.recipient !== 'string' || result.recipient.toLowerCase() !== account.toLowerCase()) {
+        issue('GroupDeal chưa xác nhận được yêu cầu. Chép địa chỉ ví và chọn Arc Testnet trên Circle Faucet.', 'GroupDeal could not confirm the request. Copy the address and select Arc Testnet on Circle Faucet.');
+      }
       setFaucetMessage(uiMessage('Faucet đã nhận yêu cầu. Chờ giao dịch và kiểm tra số dư trên Arc.', 'The faucet accepted the request. Wait for the transaction and check the Arc balance.'));
       await refreshBalance();
-    } catch (e) { if (current()) setFaucetMessage(fundingError(e)); }
+    } catch (e) { if (current()) setFaucetMessage(e instanceof UiError ? e.displayMessage : uiMessage('Chưa rõ kết quả. Kiểm tra số dư trước khi dùng Circle Faucet.', 'Result unknown. Check your balance before using Circle Faucet.')); }
     finally { if (alive.current) setFaucetBusy(false); }
   };
   const serverHeld=serverRecord?.phase==='RESERVED'&&serverRecord.writes.length>0;
   const unlinked=!!journal&&(!!journal.legacyDigest||!serverRecord||serverRecord.id!==journal.id);
   const unresolved = unlinked || recordFault || (tab==='BRIDGE'&&!serverReady) || (!!journal && !['MINTED','NO_BURN'].includes(inspection.state)&&!(serverRecord&&['CHALLENGE','RESERVED'].includes(serverRecord.phase)&&!serverRecord.writes.length));
+  const lockRoute = busy || unresolved || !external.configured || serverRecord?.phase==='RESERVED';
+  const summary = quote && bridgeQuoteSummary(quote.estimate, quote.operation.source, quote.operation.amount);
   const stopBeforeBurn=async()=>{if(busyRef.current||!serverRecord)return;const current=capture();busyRef.current=true;setBusy(true);setError(null);try{const closed=await client(current).close(serverRecord,'stop-before-burn');if(!current())return;setServerRecord(closed);const own=serverBridgeJournal(closed,journal);saveBridgeJournal(own);setJournal(own);await updateInspection(own,current);}catch(e){if(current())setError(fundingError(e));}finally{busyRef.current=false;if(alive.current)setBusy(false);}};
   const copyAddress = async () => {
     if (!account) return;
@@ -308,14 +348,13 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
     }}>
       <div className="modal-header"><h2 id="funding-title" tabIndex={-1}><Coins size={22} aria-hidden="true" />{text('Nạp USDC — Arc Testnet','Add USDC — Arc Testnet')}</h2><button type="button" className="modal-close" onClick={onClose} aria-label={text('Đóng nạp USDC','Close funding')}><X size={18} /></button></div>
       <div className="funding-balance"><div><span>{text('Số dư ví người mua (Arc Testnet)','Buyer wallet balance (Arc Testnet)')}</span><strong className="font-mono">{!account ? text('Chưa kết nối ví','No connected wallet') : usdcBalance === null ? text('Đang tải số dư...','Loading balance...') : `${usdcBalance} USDC`}</strong></div><span><Fuel size={14} aria-hidden="true" />{text('Gas trừ từ cùng số dư','Gas uses the same balance')}</span></div>
-      {balanceError && <p role="status">{text('Chưa đọc được số dư mới. Kiểm tra lại trước khi mua.','The latest balance could not be read. Check again before buying.')}</p>}
-      <p>{text('Tiền mua hàng và gas trên Arc cùng sử dụng USDC. Nạp tiền không tạo đơn hàng.','Purchases and gas on Arc use the same USDC balance. Funding does not create an order.')}</p>
+      {!walletSnapshot && balanceError && <p role="status">{text('Chưa đọc được số dư mới. Kiểm tra lại trước khi mua.','The latest balance could not be read. Check again before buying.')}</p>}
+      {requiredUsdc && <p>{text('Nạp USDC không tạo đơn hàng.','Adding USDC does not create an order.')}</p>}
       {feeReview&&<BridgeFeeReview key={feeReview.request.id} request={feeReview.request} changed={feeReview.changed} onCancel={()=>cancelFee()} onApprove={budget=>{const pending=feeResolver.current;feeResolver.current=null;setFeeReview(null);pending?.resolve(budget);}}/>}
       {sourceProof&&<div className="funding-panel funding-source-proof" aria-labelledby="funding-source-proof-title"><h3 id="funding-source-proof-title" tabIndex={-1}>{text('Xác nhận quyền sở hữu ví nguồn','Confirm source wallet ownership')}</h3><p>{text('Chữ ký này gắn ví nguồn với lượt bridge bên dưới. Nó không gửi giao dịch, tiêu tiền hoặc thêm ví đăng nhập. Sau đó, bạn vẫn duyệt phí riêng cho từng bước.','This signature binds the source wallet to this bridge. It submits no transaction, spends no funds and adds no sign-in wallet. You will still review fees separately for each step.')}</p><dl><dt>{text('Ví nguồn','Source wallet')}</dt><dd className="font-mono">{sourceProof.scope.sender}</dd><dt>{text('Mạng nguồn','Source network')}</dt><dd>{bridgeSources[sourceProof.scope.source].label}</dd><dt>USDC</dt><dd>{ethers.formatUnits(sourceProof.scope.amountBaseUnits,6)}</dd><dt>{text('Ví nhận trên Arc','Recipient on Arc')}</dt><dd className="font-mono">{sourceProof.scope.recipient}</dd></dl><details><summary>{text('Xem thông điệp sẽ ký','View the message to sign')}</summary><pre>{serverBridgeMessage(sourceProof)}</pre></details><div className="funding-proof-actions"><button type="button" className="btn btn-secondary" onClick={()=>cancelSource()}>{text('Dừng và giữ hồ sơ','Stop and keep the record')}</button><button type="button" className="btn btn-primary" onClick={()=>{const pending=sourceResolver.current;sourceResolver.current=null;setSourceProof(null);pending?.resolve();}}>{text('Xác nhận ví nguồn trong ví','Confirm source wallet in wallet')}</button></div></div>}
       {!feeReview&&!sourceProof&&<div className="funding-tabs" role="group" aria-label={text('Cách nạp tiền','Funding method')}>
-        <button type="button" className={`btn btn-sm ${tab === 'FAUCET' ? 'btn-primary':'btn-secondary'}`} aria-pressed={tab === 'FAUCET'} onClick={() => setTab('FAUCET')}>Testnet Faucet</button>
-        <button type="button" className={`btn btn-sm ${tab === 'BRIDGE' ? 'btn-primary':'btn-secondary'}`} aria-pressed={tab === 'BRIDGE'} onClick={() => setTab('BRIDGE')}>{text('Bridge · Sắp ra mắt / Hồ sơ cũ','Bridge · Coming soon / Previous records')}</button>
-        <button type="button" className={`btn btn-sm ${tab === 'ONRAMP' ? 'btn-primary':'btn-secondary'}`} aria-pressed={tab === 'ONRAMP'} onClick={() => setTab('ONRAMP')}>{text('Thẻ/ngân hàng','Card/bank')}</button>
+        <button type="button" className={`btn btn-sm ${tab === 'FAUCET' ? 'btn-primary':'btn-secondary'}`} aria-pressed={tab === 'FAUCET'} disabled={busy} onClick={() => setTab('FAUCET')}>Testnet Faucet</button>
+        <button type="button" className={`btn btn-sm ${tab === 'BRIDGE' ? 'btn-primary':'btn-secondary'}`} aria-pressed={tab === 'BRIDGE'} disabled={faucetBusy} onClick={() => setTab('BRIDGE')}>CCTP Bridge</button>
       </div>}
       {!feeReview&&!sourceProof&&tab === 'FAUCET' && <div className="funding-panel">
         <p>{text('Nhận USDC testnet cho địa chỉ bên dưới. Token testnet dùng để kiểm thử và không có giá trị tiền thật.','Receive testnet USDC at the address below. Testnet tokens are for testing and have no real monetary value.')}</p>
@@ -327,15 +366,36 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
       </div>}
       {!feeReview&&!sourceProof&&tab === 'BRIDGE' && <div className="funding-panel">
         {!external.configured && <p>{text('Kết nối ví ngoài chưa được cấu hình. Có thể dùng Circle faucet.', 'The external wallet connection is not configured. Circle faucet remains available.')}</p>}
-        <p>{text('Bridge mới đang được phát triển. Các hồ sơ cũ bên dưới vẫn có thể kiểm tra và tiếp tục attestation / mint.','New bridge transfers are coming soon. Previous records below can still be checked and continued through attestation / mint.')}</p>
-        <label htmlFor="funding-source">{text('Mạng nguồn','Source network')}</label><select id="funding-source" value={source} disabled onChange={event => setSource(event.target.value as BridgeSource)}>{Object.entries(bridgeSources).map(([key, value]) => <option value={key} key={key}>{value.label}</option>)}</select>
-        <label htmlFor="funding-amount">{text('Số USDC cần bridge','USDC amount to bridge')}</label><input id="funding-amount" inputMode="decimal" maxLength={80} value={amount} disabled onChange={event => setAmount(event.target.value)} />
+        <p>{text('Dùng ví ngoài có USDC và ETH trên mạng nguồn. Ví ký cũng cần USDC trên Arc để trả phí nhận tiền.', 'Use an external wallet with USDC and ETH on the source network. The signer also needs USDC on Arc to pay the mint fee.')}</p>
+        <label htmlFor="funding-source">{text('Mạng nguồn','Source network')}</label>
+        <select id="funding-source" value={source} disabled={lockRoute} onChange={event => {setError(null); setProgress(null); setSource(event.target.value as BridgeSource);}}>{Object.entries(bridgeSources).map(([key, value]) => <option value={key} key={key}>{value.label}</option>)}</select>
+        <label htmlFor="funding-amount">{text('Số USDC cần bridge','USDC amount to bridge')}</label>
+        <input id="funding-amount" inputMode="decimal" maxLength={80} value={amount} disabled={lockRoute} onChange={event => {setError(null); setProgress(null); setAmount(event.target.value);}} />
         <dl><dt>{text('Đích','Destination')}</dt><dd>Arc Testnet (5042002)</dd><dt>{text('Ví nhận','Recipient')}</dt><dd className="font-mono">{account || text('Hãy đăng nhập trước','Sign in first')}</dd></dl>
-        {quote && (() => { const summary = bridgeQuoteSummary(quote.estimate, quote.operation.source, quote.operation.amount); return <div className="funding-quote" role="status"><p>{text('Số nhận dự kiến tối thiểu','Estimated minimum received')}: {ethers.formatUnits(summary.received,6)} USDC</p><p>{text('Phí USDC dự kiến','Estimated USDC fee')}: {ethers.formatUnits(summary.feesUsdc,6)}</p><p>{text('Ngân sách gas (+20%)','Gas budget (+20%)')}: {ethers.formatUnits(summary.sourceGas,18)} ETH; {ethers.formatUnits(summary.arcGas,18)} USDC Arc</p><p>{text('Báo giá hiệu lực 60 giây, kiểm tra lại trước ký. CCTP standard cần chờ finality nguồn.','The quote lasts 60 seconds and is checked again before signing. Standard CCTP waits for source finality.')}</p></div>; })()}
-        <button type="button" className="btn btn-primary" disabled>{text('Bridge mới · Sắp ra mắt','New bridge · Coming soon')}</button>
+        {quote && summary && <div className="funding-quote" role="status">
+          <dl>
+            <dt>{text('Ví ký','Signing wallet')}</dt><dd className="font-mono">{quote.operation.sender}</dd>
+            <dt>{text('Số nhận dự kiến tối thiểu','Estimated minimum received')}</dt><dd><strong>{ethers.formatUnits(summary.received,6)} USDC</strong></dd>
+            <dt>{text('Phí bridge dự kiến','Estimated bridge fee')}</dt><dd>{ethers.formatUnits(summary.feesUsdc,6)} USDC</dd>
+            <dt>{text('Gas nguồn (+20%)','Source gas (+20%)')}</dt><dd>{ethers.formatUnits(summary.sourceGas,18)} ETH</dd>
+            <dt>{text('Gas Arc (+20%)','Arc gas (+20%)')}</dt><dd>{ethers.formatUnits(summary.arcGas,18)} USDC</dd>
+          </dl>
+          <p>{text('Báo giá có hiệu lực 60 giây. CCTP tiêu chuẩn cần chờ mạng nguồn xác nhận, thường mất vài phút hoặc lâu hơn.', 'The quote lasts 60 seconds. Standard CCTP waits for source finality, which can take several minutes or longer.')}</p>
+        </div>}
+        <button type="button" className="btn btn-primary" disabled={busy || unresolved || !external.configured || !token || !account} onClick={() => void execute()}><ArrowRightLeft size={16} aria-hidden="true" />{busy ? text('Đang xử lý CCTP...','Processing CCTP...'):quote ? text('Xác nhận bridge USDC vào Arc','Confirm USDC bridge to Arc'):text('Lấy báo giá bridge USDC vào Arc','Get a USDC bridge quote')}</button>
         {progress && <p role="status">{show(progress)}</p>}{error && <p role="alert" className="funding-error">{show(error)}</p>}
-        <p aria-live="polite" data-bridge-server={serverReady?'ready':'unavailable'}>{!serverReady?text('Đang đối chiếu hồ sơ server. Chưa được phép ký bridge.','Checking the server record. Bridge signing is not available yet.'):serverRecord?text('Hồ sơ được đồng bộ với server; các hash và receipt vẫn cần được đối chiếu.','The record is synchronized with the server; hashes and receipts still require verification.'):text('Server chưa có hồ sơ bridge cho ví nhận này.','The server has no bridge record for this recipient.')}</p>
-        {!serverReady&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>{setServerReady(false);setServerRefresh(v=>v+1);}}>{text('Đọc lại hồ sơ server','Refresh server record')}</button>}
+        {shortfall && <div className="funding-shortfall">
+          <strong>{shortfall.network}</strong>
+          <span className="font-mono">{shortfall.sender}</span>
+          {shortfall.network === 'Arc Testnet' && shortfall.sender.toLowerCase() === account?.toLowerCase()
+            ? <button type="button" className="btn btn-secondary" onClick={()=>setTab('FAUCET')}>{text('Mở faucet cho ví ký', 'Open faucet for signing wallet')}</button>
+            : <a className="btn btn-secondary" href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle Faucet <ExternalLink size={14} aria-hidden="true"/></a>}
+        </div>}
+        {token && account && <p aria-live="polite" data-bridge-server={serverReady?'ready':'unavailable'}>
+          {!serverReady ? text('Đang kiểm tra hồ sơ bridge. Bạn chưa thể ký giao dịch.', 'Checking bridge records. Signing is unavailable.')
+            : serverRecord && inspection.state==='UNKNOWN' ? text('Đã lưu hồ sơ bridge. Kiểm tra trạng thái trên chuỗi để xác nhận kết quả.', 'Bridge record saved. Check chain status to verify the outcome.') : null}
+        </p>}
+        {token && account && !serverReady&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>{setError(null);setServerReady(false);setServerRefresh(v=>v+1);}}>{text('Kiểm tra lại hồ sơ','Refresh server record')}</button>}
         {unlinked&&<p>{text('Hồ sơ trình duyệt cũ chưa được tiếp nhận trên server. Có thể đối chiếu receipt; ký tiếp cần hoàn tất tiếp nhận hồ sơ.','This browser record has not been admitted by the server. Receipts can be checked; further signing requires record admission.')}</p>}
         {journal && <div className="funding-recovery"><p>{text('Hồ sơ bridge được giữ sau reload. Đóng cửa sổ dừng yêu cầu ký tiếp theo; giao dịch đã được ví chấp thuận vẫn có thể lên chain.','The bridge record survives reload. Closing stops further signing requests; a transaction already approved in the wallet can still reach the chain.')}</p>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void recover()}>{text('Kiểm tra trạng thái trên chain','Check chain status')}</button>
@@ -351,7 +411,6 @@ export const FundingModal: React.FC<FundingModalProps> = ({ isOpen, onClose, req
         </div>}
         <p>{text('Nếu ví cảnh báo rủi ro, hãy kiểm tra mạng, hợp đồng và quyền approve trước khi ký.','If the wallet warns of risk, review the network, contract and approval before signing.')}</p>
       </div>}
-      {!feeReview&&!sourceProof&&tab === 'ONRAMP' && <p>{text('Thanh toán thẻ/ngân hàng chưa được cung cấp. Trên Arc Testnet, dùng faucet hoặc nhận USDC từ ví khác.','Card and bank funding is not available. On Arc Testnet, use the faucet or receive USDC from another wallet.')}</p>}
       {!feeReview&&!sourceProof&&requiredUsdc && onContinueCheckout && <div className="funding-checkout"><p>{text('Số cần nạp dự kiến','Estimated funding needed')}: {requiredUsdc} USDC. {text('Sau khi nạp, hệ thống kiểm tra lại số dư, gas và chiến dịch trước khi xin chữ ký mua.','After funding, the balance, gas and campaign are checked again before requesting a purchase signature.')}</p><button type="button" className="btn btn-primary" disabled={busy || unresolved} onClick={onContinueCheckout}>{text('Kiểm tra số dư và tiếp tục mua','Check balance and continue buying')}</button></div>}
     </dialog>, document.body);
 };

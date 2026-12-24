@@ -20,6 +20,16 @@
 .funding-recovery{display:flex;flex-direction:column;gap:.65rem}
 .funding-write a{display:block;overflow-wrap:anywhere;text-decoration:underline}
 .funding-checkout{margin-top:1rem}
+.funding-dialog .funding-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-bottom:1px solid var(--border-medium)}
+.funding-dialog .funding-tabs .btn{color:var(--text-secondary);background:transparent;border:0;border-radius:0;border-bottom:2px solid transparent;padding:8px;box-shadow:none}
+.funding-dialog .funding-tabs .btn[aria-pressed=true]{color:var(--primary);border-color:currentColor}
+.funding-dialog .funding-tabs .btn:hover{background:var(--bg-secondary)}
+.funding-dialog .funding-panel p,.funding-panel dl{margin:0}
+.funding-dialog .funding-panel,.funding-dialog .funding-balance,.funding-dialog>p{font-size:.9rem}
+.funding-panel [data-bridge-server]:empty{display:none}
+.funding-shortfall,.funding-quote{display:grid;gap:8px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.funding-panel .font-mono,.funding-panel pre{user-select:all}
+.funding-panel label,.funding-panel h3{scroll-margin-top:90px}
 @media(max-width:400px){.funding-dialog{padding:1rem}.funding-dialog .modal-header{top:-1rem}.funding-dialog h2{font-size:1.05rem}.funding-panel dl{grid-template-columns:1fr}.funding-panel dd{text-align:left}.funding-address{flex-wrap:wrap}}
 
 .funding-source-proof pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font-size:.8rem}.funding-proof-actions{display:flex;flex-wrap:wrap;gap:.65rem;margin-top:.75rem}

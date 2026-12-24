@@ -74,7 +74,7 @@ test("renders Arc identity and keeps unavailable sign-in actions disabled", asyn
   expect(consoleErrors).toEqual([]);
 });
 
-test("keeps new bridging planned and reports missing Reown configuration", async ({ page }) => {
+test("blocks bridge signing and reports missing Reown configuration", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
@@ -82,12 +82,12 @@ test("keeps new bridging planned and reports missing Reown configuration", async
 
   await page.goto("/");
   await openFunding(page);
-  await page.getByRole("button", { name: "Bridge · Sắp ra mắt / Hồ sơ cũ",exact:true }).click();
+  await page.getByRole("button", { name: "CCTP Bridge",exact:true }).click();
 
   await expect(page.getByText(/Kết nối ví ngoài chưa được cấu hình/)).toBeVisible();
   await expect(page.getByText("Arc Testnet (5042002)").last()).toBeVisible();
   await expect(page.getByLabel("Số USDC cần bridge")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Bridge mới · Sắp ra mắt",exact:true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Lấy báo giá bridge USDC vào Arc",exact:true })).toBeDisabled();
   await expect(page.getByText("Hãy đăng nhập trước",{exact:true})).toBeVisible();
   expect(consoleErrors).toEqual([]);
 });
@@ -106,6 +106,7 @@ test("restores the authenticated wallet after reload and requests faucet in-app"
     expect(route.request().headers().authorization).toBe("Bearer mock-session-not-live");
     requests += 1;
     await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({
+      status:"REQUESTED", recipient:address,
       message: "Circle đã nhận yêu cầu faucet. Số dư sẽ cập nhật khi token đến ví.",
     }) });
   });
@@ -175,7 +176,7 @@ test("email account can reopen OTP after reload without logging out", async ({ p
   await expect(page.getByLabel("Địa chỉ Email")).toBeVisible();
 });
 
-test("email wallet cannot start a new bridge or display an uninvoked SDK mint", async ({ page }) => {
+for(const emptySigner of [true,false]) test(emptySigner ? "empty Arc signer gets a Circle faucet link for its own address" : "email wallet receives a quote from an external signer without sending or claiming a mint", async ({ page }) => {
   const sender = "0x73307bdd39d875f98857ffce0fed1cdc62f50b6d";
   const recipient = "0x580cdb6a6354313f73ff16b160b15dcc914d21ae";
   await page.addInitScript(() => localStorage.setItem("groupdeal_token", "fixture-session"));
@@ -206,7 +207,7 @@ test("email wallet cannot start a new bridge or display an uninvoked SDK mint", 
       on(){} off(){} getSupportedChains(){return [{"chain":"Ethereum_Sepolia","type":"evm","name":"Ethereum_Sepolia","isTestnet":true,"chainId":11155111,"usdcAddress":"0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238","cctp":{"domain":0,"contracts":{"v2":{"type":"split","tokenMessenger":"0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA","messageTransmitter":"0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275"}}},"kitContracts":{"bridge":"0xC5567a5E3370d4DBfB0540025078e283e36A363d"}},{"chain":"Arc_Testnet","type":"evm","name":"Arc_Testnet","isTestnet":true,"chainId":5042002,"usdcAddress":"0x3600000000000000000000000000000000000000","cctp":{"domain":26,"contracts":{"v2":{"type":"split","tokenMessenger":"0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA","messageTransmitter":"0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275"}}},"kitContracts":{"bridge":"0xC5567a5E3370d4DBfB0540025078e283e36A363d"}}];}
       async estimateBridge(params) { window.bridgeEstimate = {recipient:params.to.recipientAddress,amount:params.amount,batch:params.config.batchTransactions}; return {
         token:"USDC",amount:params.amount,source:{address:"${sender}",chain:"Ethereum_Sepolia"},destination:{address:"${sender}",recipientAddress:params.to.recipientAddress,chain:"Arc_Testnet"},
-        fees:[{type:"provider",token:"USDC",amount:"0"}],gasFees:[{name:"burn",token:"ETH",blockchain:"Ethereum_Sepolia",fees:{gas:100000n,gasPrice:1000000000n,fee:"0.0001"}}] }; }
+        fees:[{type:"provider",token:"USDC",amount:"0"}],gasFees:[{name:"burn",token:"ETH",blockchain:"Ethereum_Sepolia",fees:{gas:100000n,gasPrice:1000000000n,fee:"0.0001"}},{name:"mint",token:"USDC",blockchain:"Arc_Testnet",fees:{fee:"0.0001"}}] }; }
       async bridge(params) { window.bridgeWrites = (window.bridgeWrites||0)+1; return {
         token:"USDC",amount:params.amount,state:"success",provider:"CCTPv2",
         source:{address:"${sender}",chain:{chain:"Ethereum_Sepolia",chainId:11155111}},
@@ -215,18 +216,30 @@ test("email wallet cannot start a new bridge or display an uninvoked SDK mint", 
       async retryBridge(result) { window.bridgeRetried = {recipient:result.destination.recipientAddress,amount:result.amount}; return {...result,state:"success",steps:result.steps.map(step=>({...step,state:"success"}))}; }
     } export default {AppKit};`,
   }));
+  if(emptySigner) await page.route(/https:\/\/rpc(?:\.[a-z]+)?\.testnet\.arc\.io\/?/,route=>{
+    const batch=route.request().postDataJSON();
+    return route.fulfill({json:batch.map(({id,method,params}:{id:number;method:string;params:string[]})=>({
+      jsonrpc:'2.0',id,result:method==='eth_chainId'?'0x4cef52':params[0]?.toLowerCase()===sender?'0x0':'0x265559f3fb4200000'
+    }))});
+  });
   await installBridgeServerFixture(page,"circle-fixture",recipient);
   await page.goto("/");
   await openFunding(page,true);
-  await page.getByRole("button", { name: "Bridge · Sắp ra mắt / Hồ sơ cũ",exact:true }).click();
-  await expect(page.getByLabel("Số USDC cần bridge")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Bridge mới · Sắp ra mắt",exact:true })).toBeDisabled();
-  await expect(page.getByText(/Số nhận dự kiến tối thiểu/)).toHaveCount(0);
+  await page.getByRole("button", { name: "CCTP Bridge",exact:true }).click();
+  await page.getByLabel("Số USDC cần bridge").fill("1.25");
+  await page.getByRole("button", { name: "Lấy báo giá bridge USDC vào Arc",exact:true }).click();
+  if(emptySigner) {
+    const warning=page.locator('.funding-shortfall');
+    await expect(warning).toContainText(new RegExp(sender,'i'));
+    await expect(warning).not.toContainText(new RegExp(recipient,'i'));
+    await expect(warning.getByRole('link')).toHaveAttribute('href','https://faucet.circle.com');
+    await expect(page.locator('.funding-quote')).toHaveCount(0);
+  } else await expect(page.getByText(/Số nhận dự kiến tối thiểu/)).toBeVisible();
   expect(await page.evaluate(() => (window as any).bridgeWrites || 0)).toBe(0);
   await expect(page.getByText(/Receipt Arc xác nhận đã mint/)).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Tiếp tục attestation / mint"})).toHaveCount(0);
   const evidence=await page.evaluate(recipient=>({writes:(window as any).bridgeWrites||0,estimate:(window as any).bridgeEstimate,record:localStorage.getItem('groupdeal_bridge:v2:'+recipient)}),recipient);
-  expect(evidence).toEqual({writes:0,estimate:undefined,record:null});
+  expect(evidence).toEqual({writes:0,estimate:{recipient:expect.stringMatching(new RegExp(recipient,'i')),amount:'1.25',batch:false},record:null});
 
 });
 
@@ -247,9 +260,9 @@ test("new bridge does not estimate or write from an unfunded source wallet", asy
   await installBridgeServerFixture(page,"fixture",address);
   await page.goto("/");
   await openFunding(page,true);
-  await page.getByRole("button", { name: "Bridge · Sắp ra mắt / Hồ sơ cũ",exact:true }).click();
-  await expect(page.getByRole("button", { name: "Bridge mới · Sắp ra mắt",exact:true })).toBeDisabled();
-  await expect(page.getByLabel("Số USDC cần bridge")).toBeDisabled();
+  await page.getByRole("button", { name: "CCTP Bridge",exact:true }).click();
+  await page.getByRole("button", { name: "Lấy báo giá bridge USDC vào Arc",exact:true }).click();
+  await expect(page.getByRole('alert')).toContainText('không có ETH');
   expect(await page.evaluate(() => Boolean((window as any).unexpectedEstimate || (window as any).unexpectedWrite))).toBe(false);
   expect(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith("groupdeal_bridge:")))).toBe(false);
 });
