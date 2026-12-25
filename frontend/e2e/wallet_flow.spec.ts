@@ -77,8 +77,22 @@ for(const lang of ['vi','en'] as const) test('forwarded email bridge shows sourc
  }
  await d.locator('#funding-source').selectOption('Arbitrum_Sepolia');
  await expect(d).not.toContainText('19.875 USDC');
+ await expect(d.locator('.funding-address')).toContainText(recipient);
+ let reading=false,overlap=false;
+ await page.route('**/api/bridge/source-balance',async route=>{
+   if(reading)overlap=true;
+   reading=true;
+   await new Promise(resolve=>setTimeout(resolve,300));
+   reading=false;
+   await route.fulfill({json:{usdc:'17000000',native:'1000000000000000'}});
+ });
+ const started=page.waitForRequest(req=>req.url().endsWith('/source-balance'));
+ await d.getByRole('button',{name:en?'Refresh':'Cập nhật',exact:true}).click();
+ await started;
  await d.getByRole('button',{name:en?'External wallet':'Ví bên ngoài',exact:true}).click();
  await expect(d.locator('.funding-address')).toContainText(principal);
+ await expect(d.locator('.bridge-figures').first()).toContainText('17.0 USDC');
+ expect(overlap).toBe(false);
  expect(state.providerCalls).toEqual([]);expect(state.signs).toBe(1);expect(state.errors).toEqual([]);
 });
 async function fixture(page:Page,circle:boolean|'reauth'=false,missingEmail=false,startSignedIn=true,language:'en'|'vi'='en'){

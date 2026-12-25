@@ -35,6 +35,7 @@ export function ForwardBridge({recipient,en,initial,required,dialog,onRecord,onB
  const email=mode==='email',creds=circleCredentials?.userToken;
  const sender=record?.scope.sender??(email?selected:external.address?.toLowerCase()??'');
  const [balance,setBalance]=useState<Balance|null>(null),[version,bump]=useState(0);
+ const [inventoryVersion,refreshInventory]=useState(0);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[note,setNote]=useState('');
  const [plan,setPlan]=useState<(Plan&{expires?:number})|null>(null),[hash,setHash]=useState('');
  const [history,setHistory]=useState<History[]>([]),[historyError,setHistoryError]=useState(false);
@@ -42,7 +43,18 @@ export function ForwardBridge({recipient,en,initial,required,dialog,onRecord,onB
  const [readError,setReadError]=useState(false);
  const alive=useRef(true),flight=useRef(false),epoch=getSessionEpoch();
  const current=()=>{if(!alive.current||getSessionEpoch()!==epoch)throw new Error('AUTH_SESSION_CHANGED')};
- const api=new BridgeServerClient(token!,user!.id,recipient,current);
+ // The server allows one expensive operation per account. Keep that order
+ // across renders, including an inventory refresh followed by a balance read.
+ const pendingReads=useRef<Promise<void>>(Promise.resolve());
+ const transport:typeof fetch=(url,options)=>{
+   const task=pendingReads.current.then(()=>{
+     current();
+     return fetch(url,options);
+   });
+   pendingReads.current=task.then(()=>{},()=>{});
+   return task;
+ };
+ const api=new BridgeServerClient(token!,user!.id,recipient,current,transport);
  const check=(r:RecordRow)=>{
    current();
    if(r.scope.forward?.mode!==mode||r.scope.source!==source||r.scope.sender!==sender||r.scope.amountBaseUnits!==parseUsdc(amount).toString())throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');
@@ -74,7 +86,7 @@ export function ForwardBridge({recipient,en,initial,required,dialog,onRecord,onB
      try{const latest=await api.current();if(latest?.phase==='RESERVED'&&latest.scope.forward){check(latest);wait(!!latest.writes.length)}}catch{}
    }finally{flight.current=false;if(alive.current){setBusy(false);onBusy(false)}}
  };
- const reload=()=>{setQuote(null);setError('');setPlan(null);bump(v=>v+1)};
+ const reload=()=>{setQuote(null);setError('');setPlan(null);if(email&&!record&&!selected)refreshInventory(v=>v+1);else bump(v=>v+1)};
  const reset=()=>{setChoices(null);select('');setBalance(null);setNote('');setDone(null);reload()};
  useEffect(()=>{
    let active=true;
@@ -87,7 +99,7 @@ export function ForwardBridge({recipient,en,initial,required,dialog,onRecord,onB
      }).catch(()=>{if(active)setError(status('CIRCLE'))});
    }
    return()=>{active=false};
- },[source,email,creds,recipient,version,record?.id]);
+ },[source,email,creds,recipient,inventoryVersion,record?.id]);
  useEffect(()=>{
    let active=true;setBalance(null);setReadError(false);setQuote(null);
    if(sender&&validAddress(sender))void api.request('/source-balance',{source,sender}).then((b:any)=>{
