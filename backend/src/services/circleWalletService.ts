@@ -22,6 +22,9 @@ import * as crypto from "crypto";
 import { ethers } from "ethers";
 import jwt from "jsonwebtoken";
 import { config } from "../config";
+import {bridgeTransferMessage, type BridgeTransferRecord, type BridgeTransferScope} from '../domain/bridgeTransfer';
+import {forwardCall} from './bridgeForward';
+import {serverBridgeRoutes} from '../domain/bridgeReceipt';
 import { store } from "../db/store";
 import { orderForChainId } from "./deploymentBindings";
 
@@ -89,6 +92,65 @@ export class CircleWalletService {
         });
       },
     });
+  }
+
+  /** A source EOA never replaces the buyer's bound Arc wallet or grants login authority. */
+  public static async bridgeWallet(proof:SessionProof,userToken:string,source:BridgeTransferScope['source'],recipient:string,create=false) {
+    const userId=proof.account.id;
+    // Circle's user-controlled signTransaction requires an EVM-TESTNET EOA.
+    // The signed chain ID and the faucet network select the actual source.
+    const blockchain='EVM-TESTNET' as const;
+    const faucetNetwork=({Base_Sepolia:'BASE-SEPOLIA',Ethereum_Sepolia:'ETH-SEPOLIA',Arbitrum_Sepolia:'ARB-SEPOLIA'} as const)[source];
+    const deny=():never=>{throw new CircleAuthError('BRIDGE_CIRCLE_WALLET_UNAVAILABLE',403)};
+    if(!faucetNetwork||proof.record.realm==='ADMIN'||config.arcChainId!==5042002||proof.account.activeWallet?.toLowerCase()!==recipient)return deny();
+    const initial=await this.authenticatedWalletAuthority(userId,userToken,proof);
+    if(initial.wallet?.address.toLowerCase()!==recipient)return deny();
+    const check=()=>sameCircleAuthority(initial,AuthService.circleWalletAuthority(userId,proof));
+    const api=this.requireClient();
+    const result=await api.listWallets({blockchain,userToken,pageSize:CIRCLE_WALLET_PAGE_SIZE,xRequestId:crypto.randomUUID()});
+    check();
+    const rows=result.data?.wallets;
+    if(!Array.isArray(rows)||rows.length>=CIRCLE_WALLET_PAGE_SIZE)return deny();
+    const wallets=rows.map(w=>{
+      if(w.blockchain!==blockchain||w.state!=='LIVE'||w.accountType!=='EOA'||w.userId!==undefined&&w.userId!==initial.circleUserId||
+        !w.id||!ethers.isAddress(w.address)||w.address===ethers.ZeroAddress)return deny();
+      return {id:w.id,address:w.address.toLowerCase()};
+    });
+    if(new Set(wallets.map(w=>w.address)).size!==wallets.length||new Set(wallets.map(w=>w.id)).size!==wallets.length)return deny();
+    const challenge=(value:unknown)=>{check();if(typeof value!=='string'||!value||value.length>128)return deny();return value;};
+    if(create&&!wallets.length){
+      const created=await api.createWallet({blockchains:[blockchain],accountType:'EOA',userToken,
+        idempotencyKey:stableUuid('bridge-source:'+initial.circleUserId+':'+blockchain),xRequestId:crypto.randomUUID()});
+      return {addresses:[] as string[],challengeId:challenge(created.data?.challengeId)};
+    }
+    const owned=(r:BridgeTransferRecord)=>{
+      check();
+      const w=wallets.find(w=>w.address===r.scope.sender);
+      if(!w||r.scope.source!==source||r.scope.forward?.mode!=='email'||r.scope.recipient!==recipient||r.accountId!==userId||r.authRecoveryContext!==proof.claims.authRecoveryContext)return deny();
+      return w.id;
+    };
+    return {
+      addresses:wallets.map(w=>w.address),
+      async fund(address:string,native:boolean){
+        if(!wallets.some(w=>w.address===address))return deny();
+        check();
+        await api.requestTestnetTokens({address:ethers.getAddress(address),blockchain:faucetNetwork,native,usdc:!native,eurc:false});
+        check();
+      },
+      async prove(r:BridgeTransferRecord){
+        if(r.phase!=='CHALLENGE'||Date.now()>=r.expiresAt)return deny();
+        return challenge((await api.signMessage({walletId:owned(r),userToken,message:bridgeTransferMessage(r),encodedByHex:false,memo:'GroupDeal Testnet bridge source',xRequestId:crypto.randomUUID()})).data?.challengeId);
+      },
+      async sign(r:BridgeTransferRecord,tx:{nonce?:string;gas?:string;gasPrice?:string;data:string;to:string}){
+        const w=r.writes.at(-1);
+        if(!w||r.phase!=='RESERVED'||w.state!=='REQUESTED'||w.kind==='mint'||!tx.nonce||!tx.gas||!tx.gasPrice||w.nonce!==BigInt(tx.nonce).toString())return deny();
+        const call=forwardCall(r.scope,w.kind),chainId=serverBridgeRoutes[source].chainId;
+        if(call.to!==tx.to||call.data!==tx.data||ethers.keccak256(tx.data)!==w.calldataHash||chainId!==w.chainId)return deny();
+        const rawTransaction=ethers.Transaction.from({type:0,to:call.to,data:call.data,chainId,nonce:Number(tx.nonce),value:0n,gasLimit:BigInt(tx.gas),gasPrice:BigInt(tx.gasPrice)}).unsignedSerialized;
+        return challenge((await api.signTransaction({userToken,walletId:owned(r),rawTransaction,
+          memo:'GroupDeal Testnet '+w.kind+' '+ethers.formatUnits(r.scope.amountBaseUnits,6)+' USDC to Arc',xRequestId:crypto.randomUUID()})).data?.challengeId);
+      }
+    };
   }
 
   public static async requestArcTestnetTokens(address: string): Promise<void> {

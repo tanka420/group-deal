@@ -67,6 +67,7 @@ interface AuthContextType {
   reauthenticateCircle: (email?: string) => Promise<void>;
   executeCircleChallenge: (challengeId: string) => Promise<void>;
   executeCircleMessageChallenge: (challengeId:string) => Promise<string>;
+  executeCircleTransactionSignature: (challengeId:string) => Promise<string>;
   getSessionEpoch: () => number;
   loginWithWallet: (signer: ethers.Signer, expectedEpoch?:number) => Promise<User>;
   linkExternalWallet: (signer: ethers.Signer, expectedEpoch?:number) => Promise<User>;
@@ -384,7 +385,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
     });
   };
 
-  const executeCircleMessageChallenge = async(challengeId:string):Promise<string>=>{
+  const executeCircleMessageChallenge = async(challengeId:string,transaction=false):Promise<string>=>{
     const sdk=circleSdkRef.current,credentials=circleCredentials,generation=sessionGenerationRef.current,currentToken=tokenRef.current;
     if(!sdk||!credentials||!currentToken)throw new Error("WALLET_CIRCLE_REAUTH_REQUIRED");
     sdk.setAuthentication({userToken:credentials.userToken,encryptionKey:credentials.encryptionKey});
@@ -393,6 +394,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
       try{sdk.execute(challengeId,(error,result)=>{
         clearTimeout(timeout);
         if(generation!==sessionGenerationRef.current||currentToken!==tokenRef.current){reject(new Error("AUTH_SESSION_CHANGED"));return;}
+        if(transaction){
+          if(error||result?.status!=="COMPLETE"||result.type!=="SIGN_TRANSACTION"||!("data" in result)||!result.data?.signedTransaction)return reject(new Error("WALLET_SIGNATURE_UNCONFIRMED"));
+          resolve(result.data.signedTransaction);return;
+        }
         if(error||result?.status!=="COMPLETE"||result.type!=="SIGN_MESSAGE"||!("data" in result)||!result.data||!/^0x[0-9a-fA-F]{130}$/.test(result.data.signature)){reject(new Error("WALLET_SIGNATURE_UNCONFIRMED"));return;}
         resolve(result.data.signature);
       });}catch{clearTimeout(timeout);reject(new Error("WALLET_SIGNATURE_UNCONFIRMED"));}
@@ -647,6 +652,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode;realm?:"APP"|"AD
         reauthenticateCircle,
         executeCircleChallenge,
         executeCircleMessageChallenge,
+        executeCircleTransactionSignature:id=>executeCircleMessageChallenge(id,true),
         getSessionEpoch,loginWithWallet,
         linkExternalWallet,
         setupSellerProfile,

@@ -37,6 +37,7 @@ export async function prepareServerBridgeRequest(record:BridgeTransferRecord,inp
  if(tx.from!==r.scope.sender||tx.chainId!==undefined&&BigInt(tx.chainId)!==BigInt(p.chainId)||!([bridgeSourceChains[r.scope.source],5042002] as number[]).includes(p.chainId))return fail();
  const inspection=r.writes.length?await inspectServerBridgeTransfer(r,read):undefined,burn=inspection?.proofs.find(w=>w.proof.kind==='burn')?.proof;
  const kind=classifyServerBridgeTransaction(tx,p.chainId,r.scope,burn?.message);if(mintRecovery&&kind!=='mint')return fail('BRIDGE_MINT_RECOVERY_INVALID',403);
+ if(r.scope.forward&&kind==='mint')return fail();
  if(r.writes.some(w=>w.kind===kind&&kind!=='mint')||inspection?.proofs.some(w=>w.proof.reverted&&(kind!=='mint'||w.proof.kind!=='mint'))||kind==='mint'&&inspection?.state!=='BURNED')return fail('BRIDGE_TRANSFER_WRITE_UNRESOLVED');
  const chain:ServerBridgeChain=kind==='mint'?'Arc_Testnet':r.scope.source;
  const rawHead=await read<{number:string;hash:string}|null>(chain,'eth_getBlockByNumber',['latest',false]);

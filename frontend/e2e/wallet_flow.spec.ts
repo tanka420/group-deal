@@ -39,6 +39,48 @@ for (const language of ['vi','en'] as const) test('wallet guides an empty Arc wa
  expect(state.errors).toEqual([]);
 });
 test('wallet Circle UI fixture signs an existing EOA challenge and verifies the saved record',async({page})=>{const s=await fixture(page,true);await page.getByRole('button',{name:'Send',exact:true}).click();await page.getByLabel('Recipient address').fill(recipient);await page.getByLabel('USDC amount',{exact:true}).fill('1');await page.getByRole('button',{name:'Review transfer',exact:true}).click();const d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await d.getByRole('button',{name:'Send USDC',exact:true}).click();await expect(d).toContainText('Transaction completion verified');expect(s.signs).toBe(1);expect(s.providerCalls).toHaveLength(0);expect(s.writes.filter(p=>p.endsWith('/circle/challenge'))).toHaveLength(1);expect(s.errors).toEqual([]);});
+for(const lang of ['vi','en'] as const) test('forwarded email bridge shows source funds, quote and no external signer '+lang,async({page},info)=>{
+ const state=await fixture(page,true,false,true,lang),en=lang==='en';
+ let created=false,source='',funds=0;
+ await page.route('**/api/bridge/**',async route=>{
+   const req=route.request(),path=new URL(req.url()).pathname,body=req.method()==='POST'?req.postDataJSON():{};
+   if(path.endsWith('/current'))return route.fulfill({headers:{'X-GroupDeal-Forwarding':'1'},json:{record:null}});
+   if(path.endsWith('/history'))return route.fulfill({json:{records:[]}});
+   if(path.endsWith('/source-wallet')){
+    expect(body.recipient).toBe(principal);source=body.source;
+    if(body.create){created=true;return route.fulfill({json:{addresses:[],challengeId:'create-wallet'}})}
+    return route.fulfill({json:{addresses:created?[recipient]:[]}});
+   }
+   if(path.endsWith('/source-balance'))return route.fulfill({json:{usdc:String(funds),native:'1000000000000000'}});
+   if(path.endsWith('/source-faucet')){
+     expect(body.sender).toBe(recipient);expect(body.asset).toBe('USDC');expect(body.source).toBe('Base_Sepolia');
+     funds=20000000;return route.fulfill({status:202,json:{status:'REQUESTED',recipient,asset:'USDC'}});
+   }
+   if(path.endsWith('/forward-fees'))return route.fulfill({json:{med:100000,high:125000}});
+   return route.fulfill({status:400,json:{code:'UNEXPECTED_WRITE'}});
+ });
+ await page.getByRole('button',{name:'Bridge USDC',exact:true}).click();
+ const d=page.locator('dialog.funding-dialog');
+ await expect(d.getByRole('button',{name:en?'GroupDeal wallet':'Ví GroupDeal',exact:true})).toHaveAttribute('aria-pressed','true');
+ await d.getByRole('button',{name:/Base Sepolia/}).click();
+ expect(source).toBe('Base_Sepolia');
+ await d.getByRole('button',{name:en?'Request test USDC':'Nhận USDC thử nghiệm',exact:true}).click();
+ await expect(d.locator('.bridge-figures').first()).toContainText('20.0 USDC',{timeout:18000});
+ await d.getByRole('button',{name:'MAX'}).click();
+ await d.getByRole('button',{name:en?'Review bridge fees':'Xem phí bridge'}).click();
+ await expect(d).toContainText('19.875 USDC',{timeout:20000});
+ await expect(d).toContainText(principal);
+ for(const width of [390,768,1440]){
+   await page.setViewportSize({width,height:900});
+   expect(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+   await page.screenshot({path:info.outputPath('forward-'+lang+'-'+width+'.png')});
+ }
+ await d.locator('#funding-source').selectOption('Arbitrum_Sepolia');
+ await expect(d).not.toContainText('19.875 USDC');
+ await d.getByRole('button',{name:en?'External wallet':'Ví bên ngoài',exact:true}).click();
+ await expect(d.locator('.funding-address')).toContainText(principal);
+ expect(state.providerCalls).toEqual([]);expect(state.signs).toBe(1);expect(state.errors).toEqual([]);
+});
 async function fixture(page:Page,circle:boolean|'reauth'=false,missingEmail=false,startSignedIn=true,language:'en'|'vi'='en'){
  const state={records:[] as any[],started:new Set<string>(),starts:0,nonce:0,allowance:false,quotes:0,readies:0,signs:0,providerCalls:[] as any[],writes:[] as string[],errors:[] as string[],reject:false,pendingReceipts:0,pendingCircleHashes:0,otpRequests:0,reauthRequests:0,foreignReauth:false,readFailureCode:'',failDeviceOnce:false,quoteTtl:60000,quoteDelay:0,feePerGas:'1000000000',output:'1000000',unavailable:false,otpWindowMode:'normal' as 'normal'|'blank'|'ready'};
  await page.addInitScript(({principal,circle,startSignedIn,language})=>{if(location.hostname!=='127.0.0.1')return;if(startSignedIn)localStorage.setItem('groupdeal_token','wallet-ui-fixture');localStorage.setItem('groupdeal_lang',language);(window as any).fixtureWalletPrincipal=principal;(window as any).fixtureWalletCircle=circle;},{principal,circle,startSignedIn,language});

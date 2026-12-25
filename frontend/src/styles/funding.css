@@ -12,6 +12,19 @@
 .funding-tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
 .funding-panel{display:flex;flex-direction:column;gap:.65rem}
 .funding-panel label{font-weight:600}
+.bridge-forward .bridge-modes{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.25rem}
+.bridge-forward .bridge-modes button[aria-pressed=true]{border-color:var(--primary);color:var(--primary);background:var(--bg-secondary)}
+.bridge-forward .bridge-figures,.bridge-history{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bridge-forward .bridge-figures input,.bridge-forward .bridge-figures span{min-width:0;flex:1}
+.bridge-forward p,.bridge-forward dl{margin:.2rem 0;overflow-wrap:anywhere}
+.bridge-forward .bridge-source-funds,.bridge-forward dl{border-block:1px solid var(--border-medium);padding-block:.65rem}
+.bridge-forward .bridge-source-funds{display:grid;gap:.5rem;font-size:.9rem}
+.bridge-forward .funding-address{min-width:0;overflow-wrap:anywhere}
+.bridge-forward .funding-quote .btn,.bridge-forward [role=alert] .btn{width:100%;margin-top:.5rem}
+.bridge-forward summary{cursor:pointer;padding:.6rem 0;font-weight:600}
+.bridge-history{flex-wrap:wrap;font-size:.875rem;border-top:1px solid var(--border-medium);padding:.65rem 0}
+.bridge-forward a{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:480px){.bridge-forward dl{grid-template-columns:1fr;gap:.25rem}.bridge-forward dd{text-align:left;margin-bottom:.45rem}.bridge-forward .bridge-modes .btn{padding-inline:.35rem}}
 .funding-panel input,.funding-panel select{display:block;box-sizing:border-box;width:100%;padding:.7rem;font:inherit;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-medium);border-radius:var(--radius-md);min-height:44px}
 .funding-panel dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.65rem}
 .funding-panel dd{margin:0;overflow-wrap:anywhere;text-align:right}

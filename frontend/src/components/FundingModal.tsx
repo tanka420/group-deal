@@ -16,6 +16,7 @@ import { uiMessage, UiError, UiMessage, messageText } from '../utils/uiMessage';
 import { acquireModalLock, isDialogBackdropClick, trapDialogTab } from '../utils/modalLock';
 import {signerHoldMessage} from '../services/signerHoldMessage';
 import { X, Coins, ArrowRightLeft, ExternalLink, Fuel, Copy, Check } from 'lucide-react';
+import {ForwardBridge} from './ForwardBridge';
 import {BridgeFeeReview} from './BridgeFeeReview';
 import {readBridgeFeeBudget,assertReviewedBridgeFee,bridgeFeeIsFresh,type BridgeFeeInput,type BridgeFeeBudget} from '../services/bridgeFeeReview';
 import {configureBridgeAdapter} from '../services/bridgeAdapter';
@@ -78,6 +79,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
   const refreshBalance = () => Promise.all([refreshArc(), walletSnapshot?.refresh()]);
   const { token, user, getSessionEpoch } = useAuth();
   const external = useExternalWallet();const externalRef=useRef(external);externalRef.current=external;
+  const [forwarding,setForwarding]=useState(false),[manual,setManual]=useState(false);
   const [tab, setTab] = useState<FundingMethod>(initialTab);
   const [source, setSource] = useState<BridgeSource>('Ethereum_Sepolia');
   const [amount, setAmount] = useState('1');
@@ -142,11 +144,11 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
   }, [quote]);
   useEffect(() => {
     if (isOpen) {
-      setTab(initialTab); setFaucetMessage(null); setAmount(requiredUsdc || '1');
+      setTab(initialTab); if(!busyRef.current)setBusy(false); setFaucetMessage(null); setAmount(requiredUsdc || '1');
     }
   }, [isOpen, initialTab, requiredUsdc, account, token]);
   useEffect(() => {
-    setInspection({ state: 'UNKNOWN' }); setJournal(null); setError(null); setProgress(null); setRecoveryHash(''); setRecordFault(false); setCopied(false);setServerRecord(null);setServerReady(false);
+    setInspection({ state: 'UNKNOWN' }); setJournal(null); setError(null); setProgress(null); setRecoveryHash(''); setRecordFault(false); setCopied(false);setForwarding(false);setManual(false);setServerRecord(null);setServerReady(false);
     if (!account || !isOpen) return;
     try {
       const saved = loadBridgeJournal(account, localStorage, sessionStorage);
@@ -168,7 +170,11 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
 
   const client=(current:()=>boolean)=>{if(!token||!user||!account)throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');return new BridgeServerClient(token,user.id,account,()=>{if(!current())throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');});};
   const syncServer=async(api:BridgeServerClient,r:ServerBridgeRecord,own:BridgeJournal|null)=>{let record=r;if(own){if(own.id!==r.id)throw new BridgeSafetyError('BRIDGE_SERVER_RECORD_CONFLICT');for(const w of own.writes){const selected=record.writes.find(p=>p.id===w.id);if(w.hash&&selected?.state==='REQUESTED'){if(w.dataHash!==selected.calldataHash||w.nonce!==selected.nonce||w.afterBlock!==selected.afterBlock)throw new BridgeSafetyError('BRIDGE_SERVER_RECORD_CONFLICT');record=await api.attach(record,w.id,w.hash);}}}const restored=serverBridgeJournal(record,own);saveServerBridgeJournal(restored,localStorage,sessionStorage);return{record,journal:restored};};
-  useEffect(()=>{if(!account||!token||!user||!isOpen)return;let active=true;const sessionCurrent=capture(),current=()=>active&&sessionCurrent();void(async()=>{try{const api=client(current),local=loadBridgeJournal(account,localStorage,sessionStorage),record=await api.current();if(!current())return;let selected=record;if(local?.legacyDigest){selected=null;}else if(local&&record?.id!==local.id){try{selected=await api.get(local.id);}catch(e){if(!(e instanceof BridgeSafetyError&&e.code==='BRIDGE_TRANSFER_NOT_FOUND'))throw e;selected=null;}}if(!current())return;if(selected){const restored=await syncServer(api,selected,local);if(!current())return;setServerRecord(restored.record);setJournal(restored.journal);setSource(restored.journal.operation.source);setAmount(restored.journal.operation.amount);}setServerReady(true);}catch(e){if(current()){setServerReady(false);setError(fundingError(e));}}})();return()=>{active=false;};},[account,token,user?.id,isOpen,serverRefresh]);
+  useEffect(()=>{if(!account||!token||!user||!isOpen)return;let active=true;const sessionCurrent=capture(),current=()=>active&&sessionCurrent();void(async()=>{try{const api=client(current),local=loadBridgeJournal(account,localStorage,sessionStorage),record=await api.current();if(!current())return;setForwarding(api.forwarding);
+    if(record?.scope.forward&&(!local||record.phase==='RESERVED')){
+      setServerRecord(record);setServerReady(true);return;
+    }
+    let selected=record;if(local?.legacyDigest){selected=null;}else if(local&&record?.id!==local.id){try{selected=await api.get(local.id);}catch(e){if(!(e instanceof BridgeSafetyError&&e.code==='BRIDGE_TRANSFER_NOT_FOUND'))throw e;selected=null;}}if(!current())return;if(selected){const restored=await syncServer(api,selected,local);if(!current())return;setServerRecord(restored.record);setJournal(restored.journal);setSource(restored.journal.operation.source);setAmount(restored.journal.operation.amount);}setServerReady(true);}catch(e){if(current()){setServerReady(false);setError(fundingError(e));}}})();return()=>{active=false;};},[account,token,user?.id,isOpen,serverRefresh]);
   const updateInspection = async (own: BridgeJournal, current: () => boolean) => {
     setInspection({state:'UNKNOWN'});
     setProgress(uiMessage('Đang đối chiếu receipt từng bước trên chain...', 'Checking each step receipt on chain...'));
@@ -330,6 +336,8 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
   const serverHeld=serverRecord?.phase==='RESERVED'&&serverRecord.writes.length>0;
   const unlinked=!!journal&&(!!journal.legacyDigest||!serverRecord||serverRecord.id!==journal.id);
   const unresolved = unlinked || recordFault || (tab==='BRIDGE'&&!serverReady) || (!!journal && !['MINTED','NO_BURN'].includes(inspection.state)&&!(serverRecord&&['CHALLENGE','RESERVED'].includes(serverRecord.phase)&&!serverRecord.writes.length));
+  const canForward=forwarding&&serverReady&&!recordFault&&!!account&&!!token&&!!user&&(!journal||!!serverRecord?.scope.forward||['MINTED','NO_BURN'].includes(inspection.state))&&(!serverRecord||!!serverRecord.scope.forward||serverRecord.phase!=='RESERVED');
+  const automatic=canForward&&!manual;
   const lockRoute = busy || unresolved || !external.configured || serverRecord?.phase==='RESERVED';
   const summary = quote && bridgeQuoteSummary(quote.estimate, quote.operation.source, quote.operation.amount);
   const stopBeforeBurn=async()=>{if(busyRef.current||!serverRecord)return;const current=capture();busyRef.current=true;setBusy(true);setError(null);try{const closed=await client(current).close(serverRecord,'stop-before-burn');if(!current())return;setServerRecord(closed);const own=serverBridgeJournal(closed,journal);saveBridgeJournal(own);setJournal(own);await updateInspection(own,current);}catch(e){if(current())setError(fundingError(e));}finally{busyRef.current=false;if(alive.current)setBusy(false);}};
@@ -364,7 +372,9 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
         <a className="btn btn-secondary" href="https://faucet.circle.com" target="_blank" rel="noreferrer">{text('Faucet dự phòng (Circle)','Alternative faucet (Circle)')}<ExternalLink size={14} aria-hidden="true" /></a>
         <button type="button" className="btn btn-secondary" disabled={!account} onClick={() => void refreshBalance()}>{text('Tôi đã nhận USDC — cập nhật số dư','I received USDC — refresh balance')}</button>
       </div>}
-      {!feeReview&&!sourceProof&&tab === 'BRIDGE' && <div className="funding-panel">
+      {!feeReview&&!sourceProof&&tab==='BRIDGE'&&automatic&&account&&<ForwardBridge key={user?.id+':'+account+':'+getSessionEpoch()} recipient={account.toLowerCase()} en={language==='en'} initial={serverRecord?.scope.forward?serverRecord:null} dialog={dialog} required={requiredUsdc} onBusy={setBusy} onRecord={setServerRecord} refresh={refreshBalance} manual={()=>{setManual(true);setQuote(null)}}/>}
+      {!feeReview&&!sourceProof&&tab === 'BRIDGE' && !automatic&& <div className="funding-panel">
+        {canForward&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>{setManual(false);setQuote(null);setError(null)}}>{text('Nhận tự động qua Circle','Receive automatically via Circle')}</button>}
         {!external.configured && <p>{text('Kết nối ví ngoài chưa được cấu hình. Có thể dùng Circle faucet.', 'The external wallet connection is not configured. Circle faucet remains available.')}</p>}
         <p>{text('Dùng ví ngoài có USDC và ETH trên mạng nguồn. Ví ký cũng cần USDC trên Arc để trả phí nhận tiền.', 'Use an external wallet with USDC and ETH on the source network. The signer also needs USDC on Arc to pay the mint fee.')}</p>
         <label htmlFor="funding-source">{text('Mạng nguồn','Source network')}</label>
@@ -411,6 +421,6 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
         </div>}
         <p>{text('Nếu ví cảnh báo rủi ro, hãy kiểm tra mạng, hợp đồng và quyền approve trước khi ký.','If the wallet warns of risk, review the network, contract and approval before signing.')}</p>
       </div>}
-      {!feeReview&&!sourceProof&&requiredUsdc && onContinueCheckout && <div className="funding-checkout"><p>{text('Số cần nạp dự kiến','Estimated funding needed')}: {requiredUsdc} USDC. {text('Sau khi nạp, hệ thống kiểm tra lại số dư, gas và chiến dịch trước khi xin chữ ký mua.','After funding, the balance, gas and campaign are checked again before requesting a purchase signature.')}</p><button type="button" className="btn btn-primary" disabled={busy || unresolved} onClick={onContinueCheckout}>{text('Kiểm tra số dư và tiếp tục mua','Check balance and continue buying')}</button></div>}
+      {!feeReview&&!sourceProof&&requiredUsdc && onContinueCheckout && <div className="funding-checkout"><p>{text('Số cần nạp dự kiến','Estimated funding needed')}: {requiredUsdc} USDC. {text('Sau khi nạp, hệ thống kiểm tra lại số dư, gas và chiến dịch trước khi xin chữ ký mua.','After funding, the balance, gas and campaign are checked again before requesting a purchase signature.')}</p><button type="button" className="btn btn-primary" disabled={busy || unresolved || serverRecord?.phase==='RESERVED'} onClick={onContinueCheckout}>{text('Kiểm tra số dư và tiếp tục mua','Check balance and continue buying')}</button></div>}
     </dialog>, document.body);
 };
