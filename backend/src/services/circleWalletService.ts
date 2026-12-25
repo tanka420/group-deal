@@ -123,10 +123,11 @@ export class CircleWalletService {
         idempotencyKey:stableUuid('bridge-source:'+initial.circleUserId+':'+blockchain),xRequestId:crypto.randomUUID()});
       return {addresses:[] as string[],challengeId:challenge(created.data?.challengeId)};
     }
-    const owned=(r:BridgeTransferRecord)=>{
+    const owned=(r:BridgeTransferRecord,retryApproval=false)=>{
       check();
       const w=wallets.find(w=>w.address===r.scope.sender);
-      if(!w||r.scope.source!==source||r.scope.forward?.mode!=='email'||r.scope.recipient!==recipient||r.accountId!==userId||r.authRecoveryContext!==proof.claims.authRecoveryContext)return deny();
+      if(!w||r.scope.source!==source||r.scope.forward?.mode!=='email'||r.scope.recipient!==recipient||r.accountId!==userId||(!retryApproval&&r.authRecoveryContext!==proof.claims.authRecoveryContext))return deny();
+      if(retryApproval&&(r.writes.length!==1||r.writes[0].kind!=='approve'||r.writes[0].state!=='REQUESTED'||r.writes[0].hash))return deny();
       return w.id;
     };
     return {
@@ -141,13 +142,16 @@ export class CircleWalletService {
         if(r.phase!=='CHALLENGE'||Date.now()>=r.expiresAt)return deny();
         return challenge((await api.signMessage({walletId:owned(r),userToken,message:bridgeTransferMessage(r),encodedByHex:false,memo:'GroupDeal Testnet bridge source',xRequestId:crypto.randomUUID()})).data?.challengeId);
       },
-      async sign(r:BridgeTransferRecord,tx:{nonce?:string;gas?:string;gasPrice?:string;data:string;to:string}){
+      async sign(r:BridgeTransferRecord,tx:{nonce?:string;gas?:string;gasPrice?:string;data:string;to:string},retryApproval=false){
         const w=r.writes.at(-1);
         if(!w||r.phase!=='RESERVED'||w.state!=='REQUESTED'||w.kind==='mint'||!tx.nonce||!tx.gas||!tx.gasPrice||w.nonce!==BigInt(tx.nonce).toString())return deny();
         const call=forwardCall(r.scope,w.kind),chainId=serverBridgeRoutes[source].chainId;
         if(call.to!==tx.to||call.data!==tx.data||ethers.keccak256(tx.data)!==w.calldataHash||chainId!==w.chainId)return deny();
-        const rawTransaction=ethers.Transaction.from({type:0,to:call.to,data:call.data,chainId,nonce:Number(tx.nonce),value:0n,gasLimit:BigInt(tx.gas),gasPrice:BigInt(tx.gasPrice)}).unsignedSerialized;
-        return challenge((await api.signTransaction({userToken,walletId:owned(r),rawTransaction,
+        const cap=BigInt(tx.gasPrice);
+        if(!Number.isSafeInteger(Number(tx.nonce))||!cap||cap*BigInt(tx.gas)>10n**16n)return deny();
+        const transaction=JSON.stringify({chainId,nonce:Number(tx.nonce),to:call.to,data:call.data,value:'0',gas:BigInt(tx.gas).toString(),
+          maxFeePerGas:cap.toString(),maxPriorityFeePerGas:(cap<1000000000n?cap:1000000000n).toString()});
+        return challenge((await api.signTransaction({userToken,walletId:owned(r,retryApproval),transaction,
           memo:'GroupDeal Testnet '+w.kind+' '+ethers.formatUnits(r.scope.amountBaseUnits,6)+' USDC to Arc',xRequestId:crypto.randomUUID()})).data?.challengeId);
       }
     };

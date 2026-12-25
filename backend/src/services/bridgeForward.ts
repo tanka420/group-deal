@@ -2,7 +2,7 @@ import { ethers } from 'ethers';
 import { z } from 'zod';
 import { BridgeTransferError, type BridgeTransferRecord, type BridgeTransferScope } from '../domain/bridgeTransfer';
 import { serverBridgeRoutes, serverCctp, serverBridgeAbi, forwardingHook, type ServerBridgeRead } from '../domain/bridgeReceipt';
-import { prepareServerBridgeRequest } from '../domain/bridgeRequest';
+import { bridgeRequestInput, prepareServerBridgeRequest } from '../domain/bridgeRequest';
 
 type Source = BridgeTransferScope['source'];
 const bad = (code: string): never => { throw new BridgeTransferError(code); };
@@ -38,6 +38,33 @@ export function forwardCall(s:BridgeTransferScope,kind:'approve'|'burn'){
     ?serverBridgeAbi.encodeFunctionData('approve',[messenger,s.amountBaseUnits])
     :serverBridgeAbi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,26,ethers.zeroPadValue(s.recipient,32),route.usdc,ethers.ZeroHash,s.forward.fee,2000,forwardingHook]);
   return {from:s.sender,to:(kind==='approve'?route.usdc:messenger).toLowerCase(),data,value:'0x0'};
+}
+// A fresh Circle challenge may only finish the outstanding approval. It never
+// acquires another nonce, changes the ledger, or authorizes a burn.
+export async function retryApprovalPlan(record:BridgeTransferRecord,read:ServerBridgeRead,review?:unknown){
+  const s=record.scope,w=record.writes[0],chainId=serverBridgeRoutes[s.source].chainId;
+  if(record.phase!=='RESERVED'||s.forward?.mode!=='email'||record.writes.length!==1||w.kind!=='approve'||
+    w.state!=='REQUESTED'||w.hash||w.chainId!==chainId||!w.requestHash)return bad('BRIDGE_TRANSFER_WRITE_UNRESOLVED');
+  const call=forwardCall(s,'approve');
+  if(ethers.keccak256(call.data)!==w.calldataHash)return bad('BRIDGE_REQUEST_INVALID');
+  const nonce=()=>read<string>(s.source,'eth_getTransactionCount',[s.sender,'pending']);
+  const [balance,pending,latest,estimate,price,head]=await Promise.all([
+    sourceBalance(s.source,s.sender,read),nonce(),read<string>(s.source,'eth_getTransactionCount',[s.sender,'latest']),
+    read<string>(s.source,'eth_estimateGas',[call]),read<string>(s.source,'eth_gasPrice',[]),
+    read<{number:string}>(s.source,'eth_getBlockByNumber',['latest',false])
+  ]);
+  if(uint(head.number)<BigInt(w.afterBlock)||[pending,latest,await nonce()].some(x=>uint(x)!==BigInt(w.nonce))||
+     BigInt(balance.allowance)>=BigInt(s.amountBaseUnits))return bad('BRIDGE_REQUEST_NONCE_CHANGED');
+  if(BigInt(balance.usdc)<BigInt(s.amountBaseUnits))return bad('BRIDGE_REQUEST_TOKEN_BALANCE_LOW');
+  const gas=(uint(estimate)*120n+99n)/100n,base=uint(price);
+  const reviewed=review===undefined?null:bridgeRequestInput(review);
+  const fee=reviewed?uint(reviewed.transaction.gasPrice??''):(base*115n+99n)/100n;
+  if(!gas||!fee||fee<base||fee*gas>10n**16n||fee*gas>BigInt(balance.native))return bad('BRIDGE_REQUEST_GAS_CHANGED');
+  const request=bridgeRequestInput({writeId:w.id,expectedRevision:record.revision,chainId,transaction:{
+    ...call,chainId:ethers.toQuantity(chainId),nonce:ethers.toQuantity(BigInt(w.nonce)),gas:ethers.toQuantity(gas),gasPrice:ethers.toQuantity(fee)
+  }});
+  if(reviewed&&JSON.stringify(request)!==JSON.stringify(reviewed))return bad('BRIDGE_REQUEST_GAS_CHANGED');
+  return {kind:'approve' as const,...request};
 }
 export async function previewForward(record:BridgeTransferRecord,read:ServerBridgeRead) {
   const s=record.scope;

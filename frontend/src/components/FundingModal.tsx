@@ -79,7 +79,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
   const refreshBalance = () => Promise.all([refreshArc(), walletSnapshot?.refresh()]);
   const { token, user, getSessionEpoch } = useAuth();
   const external = useExternalWallet();const externalRef=useRef(external);externalRef.current=external;
-  const [forwarding,setForwarding]=useState(false),[manual,setManual]=useState(false);
+  const [renewRecord,setRenewRecord]=useState<string>(),[forwarding,setForwarding]=useState(false),[manual,setManual]=useState(false);
   const [tab, setTab] = useState<FundingMethod>(initialTab);
   const [source, setSource] = useState<BridgeSource>('Ethereum_Sepolia');
   const [amount, setAmount] = useState('1');
@@ -170,7 +170,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
 
   const client=(current:()=>boolean)=>{if(!token||!user||!account)throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');return new BridgeServerClient(token,user.id,account,()=>{if(!current())throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');});};
   const syncServer=async(api:BridgeServerClient,r:ServerBridgeRecord,own:BridgeJournal|null)=>{let record=r;if(own){if(own.id!==r.id)throw new BridgeSafetyError('BRIDGE_SERVER_RECORD_CONFLICT');for(const w of own.writes){const selected=record.writes.find(p=>p.id===w.id);if(w.hash&&selected?.state==='REQUESTED'){if(w.dataHash!==selected.calldataHash||w.nonce!==selected.nonce||w.afterBlock!==selected.afterBlock)throw new BridgeSafetyError('BRIDGE_SERVER_RECORD_CONFLICT');record=await api.attach(record,w.id,w.hash);}}}const restored=serverBridgeJournal(record,own);saveServerBridgeJournal(restored,localStorage,sessionStorage);return{record,journal:restored};};
-  useEffect(()=>{if(!account||!token||!user||!isOpen)return;let active=true;const sessionCurrent=capture(),current=()=>active&&sessionCurrent();void(async()=>{try{const api=client(current),local=loadBridgeJournal(account,localStorage,sessionStorage),record=await api.current();if(!current())return;setForwarding(api.forwarding);
+  useEffect(()=>{if(!account||!token||!user||!isOpen)return;let active=true;const sessionCurrent=capture(),current=()=>active&&sessionCurrent();void(async()=>{try{const api=client(current),local=loadBridgeJournal(account,localStorage,sessionStorage),record=await api.current();if(!current())return;setForwarding(api.forwarding);setRenewRecord(api.renewBridge?record?.id:undefined);
     if(record?.scope.forward&&(!local||record.phase==='RESERVED')){
       setServerRecord(record);setServerReady(true);return;
     }
@@ -372,7 +372,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
         <a className="btn btn-secondary" href="https://faucet.circle.com" target="_blank" rel="noreferrer">{text('Faucet dự phòng (Circle)','Alternative faucet (Circle)')}<ExternalLink size={14} aria-hidden="true" /></a>
         <button type="button" className="btn btn-secondary" disabled={!account} onClick={() => void refreshBalance()}>{text('Tôi đã nhận USDC — cập nhật số dư','I received USDC — refresh balance')}</button>
       </div>}
-      {!feeReview&&!sourceProof&&tab==='BRIDGE'&&automatic&&account&&<ForwardBridge key={user?.id+':'+account+':'+getSessionEpoch()} recipient={account.toLowerCase()} en={language==='en'} initial={serverRecord?.scope.forward?serverRecord:null} dialog={dialog} required={requiredUsdc} onBusy={setBusy} onRecord={setServerRecord} refresh={refreshBalance} manual={()=>{setManual(true);setQuote(null)}}/>}
+      {!feeReview&&!sourceProof&&tab==='BRIDGE'&&automatic&&account&&<ForwardBridge renewRecord={renewRecord} key={user?.id+':'+account+':'+getSessionEpoch()} recipient={account.toLowerCase()} en={language==='en'} initial={serverRecord?.scope.forward?serverRecord:null} dialog={dialog} required={requiredUsdc} onBusy={setBusy} onRecord={setServerRecord} refresh={refreshBalance} manual={()=>{setManual(true);setQuote(null)}}/>}
       {!feeReview&&!sourceProof&&tab === 'BRIDGE' && !automatic&& <div className="funding-panel">
         {canForward&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>{setManual(false);setQuote(null);setError(null)}}>{text('Nhận tự động qua Circle','Receive automatically via Circle')}</button>}
         {!external.configured && <p>{text('Kết nối ví ngoài chưa được cấu hình. Có thể dùng Circle faucet.', 'The external wallet connection is not configured. Circle faucet remains available.')}</p>}

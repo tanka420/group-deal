@@ -1,5 +1,8 @@
 import {test,expect,type Page} from '@playwright/test';
 import {ethers} from 'ethers';
+import {serverBridgeMessage,type ServerBridgeRecord} from '../src/services/bridgeServer';
+import {CCTP_TOKEN_MESSENGER} from '../src/services/bridgeRecovery';
+import {bridgeSources} from '../src/services/paymentSafety';
 import {ARC_WALLET_TOKENS,ARC_SWAP_ADAPTER} from '../../shared/arcWallet.mjs';
 const principal='0x1111111111111111111111111111111111111111',recipient='0x2222222222222222222222222222222222222222',erc20=new ethers.Interface(['function transfer(address,uint256)','function approve(address,uint256)']);
 for (const language of ['vi','en'] as const) test('wallet guides an empty Arc wallet to the faucet and falls back to Circle '+language, async ({page},info)=>{
@@ -132,6 +135,39 @@ for(const width of [375,1440])test(`wallet UI fixture receives and retains unsig
 test('wallet UI fixture reviews a transfer then sends exactly one fixed nonce call',async({page})=>{const s=await fixture(page);await page.getByRole('button',{name:'Send',exact:true}).click();await page.getByLabel('Recipient address').fill(recipient);await page.getByLabel('USDC amount',{exact:true}).fill('1.0000001');await page.getByRole('button',{name:'Review transfer',exact:true}).click();await expect(page.getByRole('alert')).toContainText('decimal');expect(s.quotes).toBe(0);await page.getByLabel('USDC amount',{exact:true}).fill('1');await page.getByRole('button',{name:'Review transfer',exact:true}).click();const d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await expect(d).toContainText(recipient);await expect(d).toContainText('1.00006 USDC');await d.getByRole('button',{name:'Send USDC',exact:true}).click();await expect(d).toContainText('Transaction completion verified');expect(s.readies).toBe(1);expect(s.signs).toBe(1);expect(s.providerCalls[0]).toMatchObject({from:principal,to:ARC_WALLET_TOKENS.USDC.address,data:erc20.encodeFunctionData('transfer',[recipient,1000000n]),nonce:'0x0',gas:'0xea60',gasPrice:'0x3b9aca00',value:'0x0'});await d.getByRole('button',{name:'Done',exact:true}).click();await page.reload();await page.getByRole('button',{name:'Transfers & swaps',exact:true}).click();await expect(page.locator('.wallet-activity')).toContainText('Verified');expect(s.errors).toEqual([]);});
 test('wallet UI fixture keeps a rejected signature for hash recovery across reload',async({page})=>{const s=await fixture(page);s.reject=true;await page.getByRole('button',{name:'Send',exact:true}).click();await page.getByLabel('Recipient address').fill(recipient);await page.getByLabel('USDC amount',{exact:true}).fill('1');await page.getByRole('button',{name:'Review transfer',exact:true}).click();let d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await d.getByRole('button',{name:'Send USDC',exact:true}).click();await expect(d.getByRole('alert')).toContainText('Result unconfirmed');await d.getByRole('button',{name:'Close',exact:true}).click();await page.reload();await page.getByRole('button',{name:'Transfers & swaps',exact:true}).click();await page.getByRole('button',{name:'View request',exact:true}).click();d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await d.getByLabel('Wallet history hash (if already sent)').fill('0x'+'f'.repeat(64));await d.getByRole('button',{name:'Check result',exact:true}).click();await expect(d.getByRole('alert')).toContainText('does not match');expect(s.signs).toBe(1);expect(s.records[0].steps[0].state).toBe('SIGNING');expect(s.errors).toEqual([]);});
 test('wallet UI fixture approves exact allowance before a separate swap signature',async({page})=>{const f=await fixture(page);await page.getByRole('button',{name:'Swap',exact:true}).click();const d=page.getByRole('dialog',{name:'Swap tokens',exact:true});await d.getByLabel('You swap',{exact:true}).fill('1');await expect(d.getByRole('button',{name:'Approve exact amount',exact:true})).toBeEnabled();await expect(d).toContainText('0.99 EURC');await expect(d.getByRole('link',{name:'Spender '+ARC_SWAP_ADAPTER,exact:true})).toHaveAttribute('href','https://testnet.arcscan.app/address/'+ARC_SWAP_ADAPTER);expect(f.starts).toBe(0);expect(f.started.size).toBe(0);await d.getByRole('button',{name:'Approve exact amount',exact:true}).click();await expect(d.getByRole('button',{name:'Swap tokens',exact:true})).toBeEnabled();expect(f.signs).toBe(1);await page.waitForTimeout(500);expect(f.signs).toBe(1);await expect(page.getByRole('dialog',{name:'Review wallet transaction',exact:true})).toHaveCount(0);await d.getByRole('button',{name:'Swap tokens',exact:true}).click();await expect(d.getByRole('heading',{name:'Swap complete',exact:true})).toBeVisible();expect(f.signs).toBe(2);expect(f.starts).toBe(1);expect(f.providerCalls[0]).toMatchObject({to:ARC_WALLET_TOKENS.USDC.address,data:erc20.encodeFunctionData('approve',[ARC_SWAP_ADAPTER,1000000n]),nonce:'0x0'});expect(f.providerCalls[1]).toMatchObject({to:ARC_SWAP_ADAPTER,nonce:'0x1'});expect(f.errors).toEqual([]);});
+
+test('bridge approval opens from shared transfers history without re-signing on reload',async({page})=>{
+ const state=await fixture(page,true,false,true,'vi');
+ const id=crypto.randomUUID(),writeId=crypto.randomUUID(),createdAt=Date.now()-3600000;
+ const data=erc20.encodeFunctionData('approve',[CCTP_TOKEN_MESSENGER,10000000]);
+ const record:ServerBridgeRecord={id,version:1,idempotencyKey:id,accountId:'wallet-ui',createdAt,expiresAt:createdAt+300000,
+  scope:{source:'Base_Sepolia',sender:recipient,recipient:principal,amountBaseUnits:'10000000',forward:{mode:'email',fee:'125000'}},
+  origin:new URL(page.url()).origin,nonce:'1'.repeat(64),revision:2,phase:'RESERVED',
+  writes:[{id:writeId,kind:'approve',state:'REQUESTED',chainId:84532,nonce:'0',afterBlock:'200',calldataHash:ethers.keccak256(data),requestHash:ethers.id('approval')}]};
+ record.sourceAuthorization={messageHash:ethers.id(serverBridgeMessage(record)),authorizedAt:createdAt+1000};
+ await page.route('**/api/wallet/flows/?**',route=>{
+  expect(new URL(route.request().url()).searchParams.get('includeBridge')).toBe('1');
+  return route.fulfill({json:{operations:[{id,createdAt,kind:'BRIDGE',accountId:'wallet-ui',source:'Base_Sepolia',amount:'10000000',principal,outcome:'APPROVING'}],pagination:{nextCursor:null}}});
+ });
+ let reads=0;
+ await page.route('**/api/bridge/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/current'))return route.fulfill({headers:{'X-GroupDeal-Forwarding':'1','X-GroupDeal-Bridge-Renew':'1'},json:{record}});
+  if(path.endsWith('/source-balance'))return route.fulfill({json:{usdc:'20000000',native:'100000000000000000'}});
+  if(path.endsWith('/approval-retry')){
+   expect(route.request().postDataJSON()).toEqual({});reads++;
+   return route.fulfill({json:{kind:'approve',chainId:84532,expectedRevision:2,writeId,transaction:{chainId:'0x14a34',nonce:'0x0',from:recipient,to:bridgeSources.Base_Sepolia.usdc.toLowerCase(),value:'0x0',gas:'0x10000',gasPrice:'0x1234',data}}});
+  }
+  throw Error('Unexpected bridge request '+path);
+ });
+ await page.reload();await page.getByRole('button',{name:'Gửi & hoán đổi',exact:true}).click();
+ await expect(page.locator('.wallet-activity-list')).toContainText('Bridge · Base Sepolia → Arc');
+ await page.getByRole('button',{name:'Xem bridge'}).click();
+ const dialog=page.locator('dialog.funding-dialog');
+ await dialog.getByRole('button',{name:'Kiểm tra lại cấp quyền'}).click({timeout:12000});
+ await expect(dialog.getByRole('button',{name:'Duyệt cấp quyền',exact:true})).toBeVisible();
+ expect(reads).toBe(1);expect(state.signs).toBe(0);expect(state.errors).toEqual([]);
+});
 
 async function openTransfer(page:Page){await page.getByRole('button',{name:'Send',exact:true}).click();await page.getByLabel('Recipient address').fill(recipient);await page.getByLabel('USDC amount',{exact:true}).fill('1');await page.getByRole('button',{name:'Review transfer',exact:true}).click();return page.getByRole('dialog',{name:'Review wallet transaction',exact:true});}
 for(const width of [375,1440])test('transfer list scrolls with spaced rows and separate pagination '+width,async({page},info)=>{

@@ -200,13 +200,13 @@ const resourceCommandDigest=(record:Record<string,any>)=>createHash('sha256').up
 const resourceCommandAction=(kind:unknown)=>kind==='UPLOAD'?'DIGITAL_RESOURCE_UPLOADED':kind==='KEYS'?'RESOURCE_LICENSE_KEYS_IMPORTED':kind==='PROBE'?'RESOURCE_DELIVERY_PROBED':kind==='CANCEL'?'RESOURCE_COMMAND_CANCELED':undefined;
 
 /** Row storage with optimistic concurrency. The original app_state remains a migration snapshot. */
-export type WalletFlowSelection={actorId:string;sessionKey:string;id?:string;after?:{createdAt:number;id:string};writeId?:string;quoteBudget?:boolean;activityOnly?:boolean;principal?:string;cached?:unknown};
-export type WalletFlowState={auth:ProductMutationState['auth'];record?:import('../domain/walletFlow').WalletFlowRecord;records:import('../domain/walletFlow').WalletFlowRecord[];boundUserId?:string;budget?:DatabaseSchema['rateLimits'][string];signer?:import('../domain/signerReservation').SignerState};
+export type WalletFlowSelection={actorId:string;sessionKey:string;id?:string;after?:{createdAt:number;id:string};writeId?:string;quoteBudget?:boolean;activityOnly?:boolean;includeBridge?:boolean;principal?:string;cached?:unknown};
+export type WalletFlowState={auth:ProductMutationState['auth'];record?:import('../domain/walletFlow').WalletFlowRecord;records:import('../domain/walletFlow').WalletFlowRecord[];bridges?:import('../domain/bridgeTransfer').BridgeTransferRecord[];boundUserId?:string;budget?:DatabaseSchema['rateLimits'][string];signer?:import('../domain/signerReservation').SignerState};
 export type WalletFlowPlan<T>={result:T;record?:import('../domain/walletFlow').WalletFlowRecord;budget?:DatabaseSchema['rateLimits'][string];signerPlan?:import('../domain/signerReservation').PreparedSignerMutation;audit?:{action:string;details:Record<string,unknown>}};
 export class RowPersistence {
   public mutateWalletFlow<T>(selection:WalletFlowSelection,verify:(state:WalletFlowState)=>WalletFlowPlan<T>){
     const {WalletFlowError}=require('../domain/walletQuote') as typeof import('../domain/walletQuote');
-    if(!trackingId(selection.actorId)||!/^session_[a-f0-9]{64}$/.test(selection.sessionKey)||selection.id!==undefined&&!/^wop_[a-f0-9]{64}$/.test(selection.id)||selection.after!==undefined&&(!/^wop_[a-f0-9]{64}$/.test(selection.after.id)||!Number.isSafeInteger(selection.after.createdAt)||selection.after.createdAt<0)||selection.writeId!==undefined&&!/^wrt_[a-f0-9]{64}$/.test(selection.writeId))throw new WalletFlowError('WALLET_QUERY_INVALID',400);
+    if(!trackingId(selection.actorId)||!/^session_[a-f0-9]{64}$/.test(selection.sessionKey)||selection.id!==undefined&&!/^wop_[a-f0-9]{64}$/.test(selection.id)||selection.after!==undefined&&((!/^wop_[a-f0-9]{64}$/.test(selection.after.id)&&!(selection.includeBridge&&/^[a-f0-9-]{36}$/.test(selection.after.id)))||!Number.isSafeInteger(selection.after.createdAt)||selection.after.createdAt<0)||selection.writeId!==undefined&&!/^wrt_[a-f0-9]{64}$/.test(selection.writeId))throw new WalletFlowError('WALLET_QUERY_INVALID',400);
     this.sqlite.exec('BEGIN IMMEDIATE');try{
       const marker=this.sqlite.prepare('SELECT revision,format_version FROM storage_revision WHERE id=1').get() as {revision:number;format_version:number}|undefined;if(marker?.format_version!==2)throw new WalletFlowError('WALLET_STORAGE_UNAVAILABLE',503);this.checkLegacyWriter();
       const auth=this.authSnapshot(selection.actorId,selection.sessionKey,undefined,walletUserProjection(),publicProjection(sessionFields));
@@ -216,7 +216,16 @@ export class RowPersistence {
       const wallet=auth.user?.activeWallet?.toLowerCase(),binding=wallet?this.sqlite.prepare("SELECT record_json FROM domain_records WHERE collection='userByWallet' AND record_key=?").get(wallet) as {record_json:string}|undefined:undefined,boundUserId=binding?JSON.parse(binding.record_json):undefined;
       const rateKey='wallet-quote:'+createHash('sha256').update(selection.actorId).digest('hex'),rate=selection.quoteBudget?this.sqlite.prepare("SELECT record_json FROM domain_records WHERE collection='rateLimits' AND record_key=?").get(rateKey) as {record_json:string}|undefined:undefined;
       const signerSelection=record&&selection.writeId?{purpose:{kind:'WALLET_WRITE' as const,operationId:record.id,writeId:selection.writeId},chainId:record.chainId,principal:record.principal}:undefined,signerSnapshot=signerSelection?this.signerReservationSnapshot(signerSelection):undefined;
-      const plan=verify({auth,record,records,...(typeof boundUserId==='string'?{boundUserId}:{}),...(rate?{budget:JSON.parse(rate.record_json)}:{}),...(signerSnapshot?{signer:signerSnapshot.signer}:{})});
+      const bridges=selection.activityOnly&&selection.includeBridge&&!selection.id?(this.sqlite.prepare(`
+        SELECT record_json FROM domain_records WHERE collection='bridgeTransfers'
+          AND json_extract(record_json,'$.accountId')=? AND json_extract(record_json,'$.phase') IN ('RESERVED','CLOSED')
+          AND json_array_length(record_json,'$.writes')>0
+          AND (? IS NULL OR json_extract(record_json,'$.scope.recipient')=?)
+          AND (? IS NULL OR json_extract(record_json,'$.createdAt')<? OR (json_extract(record_json,'$.createdAt')=? AND record_key<?))
+        ORDER BY json_extract(record_json,'$.createdAt') DESC,record_key DESC LIMIT 21`)
+        .all(selection.actorId,selection.principal??null,selection.principal??null,selection.after?.createdAt??null,
+          selection.after?.createdAt??null,selection.after?.createdAt??null,selection.after?.id??null) as {record_json:string}[]).map(r=>JSON.parse(r.record_json)):undefined;
+      const plan=verify({auth,record,records,bridges,...(typeof boundUserId==='string'?{boundUserId}:{}),...(rate?{budget:JSON.parse(rate.record_json)}:{}),...(signerSnapshot?{signer:signerSnapshot.signer}:{})});
       if(!plan||typeof (plan as any).then==='function')throw new WalletFlowError('WALLET_STORAGE_PLAN_INVALID',503);
       const changed:{collection:string;key:string;json:string}[]=[],remember=(collection:string,key:string,value:unknown)=>{const json=stringify(value);this.sqlite.prepare('INSERT INTO domain_records(collection,record_key,record_json) VALUES(?,?,?) ON CONFLICT(collection,record_key) DO UPDATE SET record_json=excluded.record_json').run(collection,key,json);changed.push({collection,key,json});};
       let reservations:import('../domain/signerReservation').SignerReservation[]=[];

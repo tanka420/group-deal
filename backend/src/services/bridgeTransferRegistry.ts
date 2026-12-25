@@ -1,6 +1,6 @@
 import {inspectServerBridgeTransfer,isCurrentServerBridgeInspection,prepareBridgeHashObservation} from '../domain/bridgeReceipt';
 import {readServerBridgeRpc} from './bridgeReadRpc';
-import {prepareSignerAcquisition} from '../domain/signerReservation';
+import {signerReservationId,prepareSignerAcquisition} from '../domain/signerReservation';
 import {bridgeRequestInput,bridgeRequestHash,prepareServerBridgeRequest,bridgeMintRecoveryChallenge,assertBridgeMintRecoveryConsent,isCurrentMintRecoveryRequest} from '../domain/bridgeRequest';
 import {prepareBridgeClosure,type BridgeClosureMode} from '../domain/bridgeClosure';
 import {TransactionalStore} from '../db/store';
@@ -36,6 +36,20 @@ export class BridgeTransferRegistry {
   const committed=this.database.mutateBridgeTransfer(selection,state=>{const account=this.sessions.assertCommitted(proof,state.auth);if(!state.prior||JSON.stringify(state.prior)!==JSON.stringify(record))throw new BridgeTransferError('BRIDGE_TRANSFER_CONFLICT');if(state.prior.scope.recipient!==account.activeWallet?.toLowerCase()||state.prior.authRecoveryContext!==proof.claims.authRecoveryContext&&!isCurrentMintRecoveryRequest(request,state.prior,proof.claims.authRecoveryContext))throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);const next=reserveBridgeTransferWrite(state.prior,request.write,p.expectedRevision);return{result:structuredClone(next),record:next,request,signerPlan};});
   return{record:committed,write:request.write,transaction:request.transaction,readWitness:{readAt:request.readAt,block:request.block,estimatedGas:request.estimatedGas,estimatedNativeFeeBaseUnits:request.estimatedNativeFeeBaseUnits},dispatchAllowed:true};
  }
+ assertPendingApproval(proof:SessionProof,record:BridgeTransferRecord){
+  const w=record.writes[0];
+  if(!w||w.kind!=='approve'||w.state!=='REQUESTED'||record.writes.length!==1||record.scope.forward?.mode!=='email'||record.origin!==this.origin)
+    throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);
+  const purpose={kind:'BRIDGE_WRITE' as const,transferId:record.id,writeId:w.id};
+  this.database.mutateSignerReservation({actorId:proof.account.id,sessionKey:proof.key,purpose,principal:record.scope.sender,chainId:w.chainId},state=>{
+    const account=this.sessions.assertCommitted(proof,state.auth),{target,entries}=state.signer;
+    if(account.id!==record.accountId||account.activeWallet?.toLowerCase()!==record.scope.recipient||
+      !target||JSON.stringify(target.bridge)!==JSON.stringify(record)||target.phase!=='RESERVED:REQUESTED'||
+      !entries.some(e=>e.record.id===signerReservationId(target)&&e.record.phase==='ACTIVE'))
+      throw new BridgeTransferError('BRIDGE_TRANSFER_WRITE_UNRESOLVED');
+    return {result:true};
+  });
+ }
  sourceMessage(record:BridgeTransferRecord){return bridgeTransferMessage(record);}
  get(proof:SessionProof,id:string){return this.command(proof,{id},prior=>({result:prior??null}));}
  current(proof:SessionProof,recipient:string){return this.command(proof,{recipient},prior=>({result:prior??null}));}
@@ -44,7 +58,7 @@ export class BridgeTransferRegistry {
  async attachObserved(proof:SessionProof,id:string,writeId:string,hash:string,revision:number,read:import('../domain/bridgeReceipt').ServerBridgeRead=readServerBridgeRpc){
   const wallet=(prior:BridgeTransferRecord|undefined,activeWallet:string|null)=>{if(!prior)throw new BridgeTransferError('BRIDGE_TRANSFER_NOT_FOUND',404);if(prior.scope.recipient!==activeWallet?.toLowerCase())throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);return prior};
   const record=this.command(proof,{id},(prior,_context,activeWallet)=>({result:wallet(prior,activeWallet)}))!;
-  if(record.authRecoveryContext===proof.claims.authRecoveryContext)return this.attach(proof,id,writeId,hash,revision);
+  if(record.scope.forward?.mode!=='email'&&record.authRecoveryContext===proof.claims.authRecoveryContext)return this.attach(proof,id,writeId,hash,revision);
   const proposed=attachBridgeTransferHash(record,writeId,hash,revision),changed=JSON.stringify(proposed)!==JSON.stringify(record),next=changed?await prepareBridgeHashObservation(record,writeId,hash,revision,read):record;
   return this.command(proof,{id},(prior,_context,activeWallet)=>{const current=wallet(prior,activeWallet);if(JSON.stringify(current)!==JSON.stringify(record))throw new BridgeTransferError('BRIDGE_TRANSFER_CONFLICT');return{result:next,...(changed?{record:next}:{})}})!;
  }

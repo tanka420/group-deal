@@ -35,7 +35,9 @@ export async function assertExternal(provider:Eip1193Provider,source:BridgeSourc
 export function signedForward(raw:string,plan:Plan){
  const t=plan.transaction;
  const signed=ethers.Transaction.from(raw.startsWith('0x')?raw:'0x'+raw);
- const expected=ethers.Transaction.from({type:0,chainId:plan.chainId,nonce:Number(t.nonce),gasLimit:BigInt(t.gas),gasPrice:BigInt(t.gasPrice),value:0n,to:t.to,data:t.data});
+ const cap=BigInt(t.gasPrice);
+ const expected=ethers.Transaction.from({type:2,chainId:plan.chainId,nonce:Number(t.nonce),gasLimit:BigInt(t.gas),
+   maxFeePerGas:cap,maxPriorityFeePerGas:cap<1000000000n?cap:1000000000n,value:0n,to:t.to,data:t.data});
  if(signed.from?.toLowerCase()!==t.from||!signed.hash||signed.unsignedSerialized!==expected.unsignedSerialized)return reject();
  return {raw:signed.serialized,hash:signed.hash};
 }
@@ -52,9 +54,12 @@ export async function broadcastSource(source:BridgeSource,tx:{raw:string;hash:st
 }
 export async function forwardReady(api:BridgeServerClient,r:ServerBridgeRecord,plan:Plan,userToken?:string){
  const {kind,...request}=validateForwardPlan(r,plan);
- const result=await api.request('/'+r.id+'/forward',{request,userToken}) as {record:unknown;challengeId?:string};
+ const pending=r.writes.find(w=>w.state==='REQUESTED');
+ if(pending&&(!userToken||r.scope.forward?.mode!=='email'||r.writes.length!==1||kind!=='approve'||pending.kind!==kind||
+    pending.id!==plan.writeId||pending.nonce!==BigInt(plan.transaction.nonce).toString()||pending.calldataHash!==ethers.keccak256(plan.transaction.data)))return reject();
+ const result=await api.request('/'+r.id+(pending?'/approval-retry':'/forward'),{request,userToken}) as {record:unknown;challengeId?:string};
  const record=readServerBridgeRecord(result?.record,api.identity),write=record.writes[record.writes.length-1];
- if(record.id!==r.id||record.phase!=='RESERVED'||record.revision!==r.revision+1||record.sourceAuthorization?.messageHash!==r.sourceAuthorization?.messageHash||
+ if(record.id!==r.id||record.phase!=='RESERVED'||record.revision!==r.revision+(pending?0:1)||pending&&JSON.stringify(record)!==JSON.stringify(r)||record.sourceAuthorization?.messageHash!==r.sourceAuthorization?.messageHash||
     !write||write.id!==plan.writeId||write.state!=='REQUESTED'||write.kind!==kind||write.chainId!==plan.chainId||
     write.calldataHash!==ethers.keccak256(plan.transaction.data)||write.nonce!==BigInt(plan.transaction.nonce).toString()||
     (!!userToken!==!!result.challengeId))return reject();

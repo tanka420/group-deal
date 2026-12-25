@@ -5,7 +5,7 @@ import {circleWalletInput} from '../domain/circleWalletAuthority';
 import {CircleAuthError} from '../domain/circleAuthentication';
 import {CircleWalletService} from '../services/circleWalletService';
 import {bridgeRequestInput} from '../domain/bridgeRequest';
-import {forwardCall, forwardFees, previewForward, sourceBalance} from '../services/bridgeForward';
+import {forwardCall, forwardFees, previewForward, retryApprovalPlan, sourceBalance} from '../services/bridgeForward';
 import {store,type TransactionalStore} from '../db/store';
 import {config} from '../config';
 import {publicRateLimit} from '../middleware/publicRateLimit';
@@ -29,7 +29,7 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
  const buckets=new Map<string,{count:number;expensive:number;expiresAt:number}>(),busy=new Set<string>();
  router.use((_req,res,next)=>{res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');next();});
  router.use(publicRateLimit(limits.ipRequests));
- router.use((req:AuthenticatedRequest,res,next)=>{try{const auth=req.get('authorization');if(!auth||!/^Bearer [^\s]+$/.test(auth))throw new SessionError('AUTH_SESSION_INACTIVE',401);const proof=sessions.authenticate(auth.slice(7));req.sessionProof=proof;const origin=req.get('origin');if(origin!==undefined&&!origins.includes(origin)||req.method!=='GET'&&(!origin||!origins.includes(origin)))throw new BridgeTransferError('BRIDGE_TRANSFER_ORIGIN_INVALID',403);if(config.publicAppUrl==='https://testnet.groupdeal.tech'&&req.method!=='GET'&&origin!==config.publicAppUrl&&(/^(?:\/source-|\/forward-fees|\/history|\/[^/]+\/(?:source-proof|forward|preview)$)/.test(req.path)))throw new BridgeTransferError('BRIDGE_TRANSFER_ORIGIN_INVALID',403);
+ router.use((req:AuthenticatedRequest,res,next)=>{try{const auth=req.get('authorization');if(!auth||!/^Bearer [^\s]+$/.test(auth))throw new SessionError('AUTH_SESSION_INACTIVE',401);const proof=sessions.authenticate(auth.slice(7));req.sessionProof=proof;const origin=req.get('origin');if(origin!==undefined&&!origins.includes(origin)||req.method!=='GET'&&(!origin||!origins.includes(origin)))throw new BridgeTransferError('BRIDGE_TRANSFER_ORIGIN_INVALID',403);if(config.publicAppUrl==='https://testnet.groupdeal.tech'&&req.method!=='GET'&&origin!==config.publicAppUrl&&(/^(?:\/source-|\/forward-fees|\/history|\/[^/]+\/(?:source-proof|forward|approval-retry|preview)$)/.test(req.path)))throw new BridgeTransferError('BRIDGE_TRANSFER_ORIGIN_INVALID',403);
  const now=Date.now();let b=buckets.get(proof.account.id);if(!b||b.expiresAt<=now){for(const [k,v]of buckets)if(v.expiresAt<=now)buckets.delete(k);if(buckets.size>=2048&&!b)throw new BridgeTransferError('BRIDGE_RATE_LIMITED',429);b={count:0,expensive:0,expiresAt:now+60000};buckets.set(proof.account.id,b);}if(++b.count>limits.requests)throw new BridgeTransferError('BRIDGE_RATE_LIMITED',429);next();}catch(e){failure(res,e);}});
  router.use(express.json({limit:'24kb',strict:true}));
  const registry=(req:AuthenticatedRequest)=>new BridgeTransferRegistry(options.database,req.get('origin')??origins[0]);
@@ -73,6 +73,20 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
    if(!circle.prove)throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);
    return {challengeId:await circle.prove(record)};
  }));
+ router.post('/:id/approval-retry',(req:AuthenticatedRequest,res)=>execute(req,res,true,async(r,read)=>{
+   testnet();
+   const record=owned(req),proof=req.sessionProof!,s=record.scope;
+   r.assertPendingApproval(proof,record);
+   const body=z.union([empty,z.object({request:z.object({}).passthrough(),userToken:circleWalletInput.shape.userToken}).strict()]).parse(req.body);
+   if(!('request' in body))return retryApprovalPlan(record,read);
+   const circle=await CircleWalletService.bridgeWallet(proof,body.userToken,s.source,s.recipient);
+   if(!circle.sign||!circle.addresses.includes(s.sender))throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);
+   const plan=await retryApprovalPlan(record,read,body.request);
+   r.assertPendingApproval(proof,record);
+   const challengeId=await circle.sign(record,plan.transaction,true);
+   r.assertPendingApproval(proof,record);
+   return {record,challengeId};
+ }));
  router.post('/:id/preview',(req:AuthenticatedRequest,res)=>execute(req,res,true,async(_,read)=>{
    testnet();empty.parse(req.body);return previewForward(owned(req),read);
  }));
@@ -95,7 +109,9 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
    const challengeId=circle?await circle.sign!(result.record,result.transaction):undefined;
    return {record:result.record,challengeId};
  }));
- router.get('/current',(req:AuthenticatedRequest,res)=>{try{const query=z.object({recipient:z.string().regex(/^0x[0-9a-f]{40}$/)}).strict().parse(req.query);if(config.arcChainId===5042002)res.setHeader('X-GroupDeal-Forwarding','1');res.json({record:registry(req).current(req.sessionProof!,query.recipient)});}catch(e){failure(res,e instanceof z.ZodError?new BridgeTransferError('BRIDGE_TRANSFER_INPUT_INVALID',400):e);}});
+ router.get('/current',(req:AuthenticatedRequest,res)=>{try{const query=z.object({recipient:z.string().regex(/^0x[0-9a-f]{40}$/)}).strict().parse(req.query);if(config.arcChainId===5042002)res.setHeader('X-GroupDeal-Forwarding','1');const record=registry(req).current(req.sessionProof!,query.recipient);
+ if(record&&record.authRecoveryContext!==req.sessionProof!.claims.authRecoveryContext)res.setHeader('X-GroupDeal-Bridge-Renew','1');
+ res.json({record});}catch(e){failure(res,e instanceof z.ZodError?new BridgeTransferError('BRIDGE_TRANSFER_INPUT_INVALID',400):e);}});
  router.post('/history',(req:AuthenticatedRequest,res)=>execute(req,res,false,()=>{
    const {recipient}=z.object({recipient:wallet}).strict().parse(req.body);
    const actor=req.sessionProof!.account;

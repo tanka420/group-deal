@@ -29,7 +29,7 @@ async function main(){
  assert.throws(()=>classifyServerBridgeTransaction(call,route.chainId,{...scope,forward:undefined}));
  const transaction={...call,chainId:ethers.toQuantity(route.chainId),gas:'0x50000',gasPrice:'0x1234',nonce:'0x10'};
  const plan=validateForwardPlan(record,{writeId:crypto.randomUUID(),chainId:route.chainId,kind:'burn',transaction,expectedRevision:record.revision});
- const raw=await signer.signTransaction({type:0,nonce:16,chainId:route.chainId,gasLimit:transaction.gas,gasPrice:transaction.gasPrice,data:call.data,to:call.to});
+ const raw=await signer.signTransaction({type:2,nonce:16,chainId:route.chainId,gasLimit:transaction.gas,maxFeePerGas:transaction.gasPrice,maxPriorityFeePerGas:transaction.gasPrice,data:call.data,to:call.to});
  assert.equal(signedForward(raw,plan).hash,ethers.keccak256(raw));
  assert.throws(()=>signedForward(raw,{...plan,transaction:{...transaction,nonce:'0x11'}}));
  assert.throws(()=>validateForwardPlan(record,{...plan,transaction:{...transaction,data:approval.data}}));
