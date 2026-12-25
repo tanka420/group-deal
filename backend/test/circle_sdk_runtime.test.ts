@@ -69,7 +69,7 @@ async function run() {
     try {
       await CircleWalletService.requestArcTestnetTokens(wallet.address);
       assert.deepEqual(faucetRequests[0], {
-        address: wallet.address, blockchain: "ARC-TESTNET", native: true, usdc: false, eurc: false,
+        address: wallet.address, blockchain: "ARC-TESTNET", native: false, usdc: true, eurc: false,
       });
       config.arcChainId = 5042;
       await assert.rejects(CircleWalletService.requestArcTestnetTokens(wallet.address), /chỉ dùng cho Arc Testnet/);
@@ -100,7 +100,7 @@ async function run() {
       callData: usdc.encodeFunctionData("approve", [wallet.address, 1_000_000n]),
     }), /spender must be GroupDealHub/);
     assert.equal(transactionRequests.length, 1, "Unsafe approval must never reach Circle");
-    console.log("PASS: installed Circle SDK runtime, EOA initialization, existing-wallet reuse, native Arc faucet, MEDIUM transaction fee, identity/approval guards and idempotency (remote methods mocked)");
+    console.log("PASS: installed Circle SDK runtime, EOA initialization, existing-wallet reuse, Arc USDC faucet, MEDIUM transaction fee, identity/approval guards and idempotency (remote methods mocked)");
   } finally { service.client = original; }
 }
 run().catch((error) => { console.error(error); process.exitCode = 1; });

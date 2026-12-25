@@ -95,7 +95,8 @@ export class CircleWalletService {
     if (config.arcChainId !== 5042002) throw new Error("Faucet chỉ dùng cho Arc Testnet");
     await this.requireClient().requestTestnetTokens({
       address: ethers.getAddress(address), blockchain: ARC_BLOCKCHAIN,
-      native: true, usdc: false, eurc: false,
+      // Arc uses USDC for gas, but Circle's faucet rejects the native selector on Arc.
+      native: false, usdc: true, eurc: false,
     });
   }
 
