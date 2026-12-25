@@ -67,6 +67,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     const keydown = (event: KeyboardEvent) => {
       if (providerOpen() || !panel.current?.contains(event.target as Node)) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeRef.current(); return; }
+      // The focused alert sits between Close and the email field. Let Tab
+      // follow that order instead of wrapping to the first dialog control.
+      if (event.key === "Tab" && !event.shiftKey && event.target === errorElement.current &&
+          emailInput.current && !emailInput.current.disabled) return;
       trapDialogTab(event, panel.current, heading.current);
     };
     document.addEventListener("keydown", keydown, true);
