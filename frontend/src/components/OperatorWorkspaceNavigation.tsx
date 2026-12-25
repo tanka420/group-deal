@@ -17,6 +17,6 @@ export function OperatorWorkspaceNavigation({active,disputeCount,expanded,onTogg
  return <div ref={root} className={'workspace-tabs operator-workspace-nav'+(expanded?' is-expanded':'')}>
   <button type="button" className="btn btn-secondary operator-menu-trigger" aria-label={en?'Open workspace menu':'Mở menu workspace'} aria-haspopup="dialog" aria-expanded={mobile&&opened} aria-controls="operator-workspace-drawer" onClick={()=>setOpened(true)}><Menu size={20} aria-hidden="true"/><span>{items.find(item=>item.id===active)?.label}</span></button>
   <div className="operator-navigation-desktop"><div className="operator-navigation-heading"><h2>{title}</h2><button type="button" className="btn btn-secondary operator-navigation-toggle" aria-label={expanded?(en?'Collapse navigation':'Thu gọn điều hướng'):(en?'Expand navigation':'Mở rộng điều hướng')} aria-expanded={expanded} onClick={onToggle}>{expanded?<ChevronLeft size={18} aria-hidden="true"/>:<ChevronRight size={18} aria-hidden="true"/>}</button></div>{list()}</div>
-  {mobile&&opened&&<DialogSurface id="operator-workspace-drawer" className="operator-navigation-drawer" label={title} onClose={()=>setOpened(false)}><h2>{title}</h2>{list(true)}</DialogSurface>}
+  {mobile&&opened&&<DialogSurface initialFocus="close" id="operator-workspace-drawer" className="operator-navigation-drawer" label={title} onClose={()=>setOpened(false)}><h2>{title}</h2>{list(true)}</DialogSurface>}
  </div>;
 }
