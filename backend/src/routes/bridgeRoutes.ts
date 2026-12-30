@@ -36,7 +36,7 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
  const strict=(req:AuthenticatedRequest)=>{if(Object.keys(req.query).length)invalid();};
  const owned=(req:AuthenticatedRequest)=>{strict(req);const record=registry(req).get(req.sessionProof!,id.parse(req.params.id));if(!record)throw new BridgeTransferError('BRIDGE_TRANSFER_NOT_FOUND',404);if(req.method!=='GET'&&record.origin!==req.get('origin'))throw new BridgeTransferError('BRIDGE_TRANSFER_ORIGIN_INVALID',403);return record;};
  async function execute(req:AuthenticatedRequest,res:express.Response,expensive:boolean,work:(registry:BridgeTransferRegistry,read:ServerBridgeRead)=>unknown,status=200){const actor=req.sessionProof!.account.id;let held=false;try{strict(req);if(expensive){const b=buckets.get(actor)!;if(++b.expensive>limits.expensiveRequests)throw new BridgeTransferError('BRIDGE_RATE_LIMITED',429);if(busy.has(actor)||busy.size>=limits.concurrentAccounts)throw new BridgeTransferError('BRIDGE_TRANSFER_BUSY',429);busy.add(actor);held=true;}const result=await work(registry(req),boundedRead(read,limits));res.status(status).json(result);}catch(e){failure(res,e instanceof z.ZodError?new BridgeTransferError('BRIDGE_TRANSFER_INPUT_INVALID',400):e);}finally{if(held)busy.delete(actor);}}
- const network=z.enum(['Ethereum_Sepolia','Base_Sepolia','Arbitrum_Sepolia']);
+ const network=z.enum(['Ethereum_Sepolia','Base_Sepolia','Arbitrum_Sepolia','Arc_Testnet']);
  const wallet=z.string().regex(/^0x[0-9a-f]{40}$/).refine(v=>v!==ethers.ZeroAddress);
  const testnet=()=>{if(config.arcChainId!==5042002)throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403)};
  router.post('/source-wallet',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
@@ -65,7 +65,7 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
    return sourceBalance(p.source,p.sender,read);
  }));
  router.post('/forward-fees',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
-   testnet();return forwardFees(z.object({source:network}).strict().parse(req.body).source);
+   testnet();const p=z.object({source:network,destination:network.optional()}).strict().parse(req.body);return forwardFees(p.source,p.destination);
  }));
  router.post('/:id/source-proof',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
    testnet();const record=owned(req),p=circleWalletInput.parse(req.body);
@@ -102,7 +102,7 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
    if(tx.data!==forwardCall(s,kind).data||tx.to!==forwardCall(s,kind).to)invalid();
    const circle=s.forward.mode==='email'?await CircleWalletService.bridgeWallet(req.sessionProof!,circleWalletInput.shape.userToken.parse(p.userToken),s.source,s.recipient):null;
    if(circle&&(!circle.sign||!circle.addresses.includes(s.sender)))throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);
-   const fees=await forwardFees(s.source);
+   const fees=await forwardFees(s.source,s.forward.destination);
    if(Number(s.forward.fee)<fees.med||Number(s.forward.fee)>fees.high*2)throw new BridgeTransferError('BRIDGE_FORWARD_FEE_CHANGED');
    const result=await r.ready(req.sessionProof!,record.id,input,read);
    if(!result.dispatchAllowed||!result.transaction)throw new BridgeTransferError('BRIDGE_TRANSFER_WRITE_UNRESOLVED');

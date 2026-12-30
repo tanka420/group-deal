@@ -6,6 +6,7 @@ import { UiError, uiMessage, type UiMessage } from "../utils/uiMessage";
 export const bridgeSources = {
   Ethereum_Sepolia: { label: "Ethereum Sepolia", chainId: 11155111, chainIdHex: "0xaa36a7", usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238" },
   Base_Sepolia: { label: "Base Sepolia", chainId: 84532, chainIdHex: "0x14a34", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" },
+  Arc_Testnet: { label: "Arc Testnet", chainId: 5042002, chainIdHex: "0x4cef52", usdc: "0x3600000000000000000000000000000000000000" },
   Arbitrum_Sepolia: { label: "Arbitrum Sepolia", chainId: 421614, chainIdHex: "0x66eee", usdc: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d" },
 } as const;
 export type BridgeSource = keyof typeof bridgeSources;

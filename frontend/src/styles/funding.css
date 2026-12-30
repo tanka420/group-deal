@@ -1,4 +1,15 @@
 .funding-dialog{position:fixed;inset:0;margin:auto;border:1px solid var(--border-medium);border-radius:var(--radius-xl);background:var(--bg-card);color:var(--text-primary);padding:1.25rem;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;box-shadow:var(--shadow-lg);font-size:1rem}
+.bridge-route{display:grid;gap:12px;margin-block:4px}
+.bridge-route>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(6.5rem,30%);align-items:center;gap:6px 10px}
+.bridge-route label{grid-column:1/-1;font-size:.875rem;color:var(--text-secondary)}
+.bridge-route select{width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid var(--border-medium);border-radius:var(--radius-md);background:var(--bg-card);color:var(--text-primary);font:inherit}
+.bridge-route select:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+@media(max-width:400px){.bridge-route>div{grid-template-columns:minmax(0,1fr) 5.6rem;gap:6px}.funding-panel .bridge-route select{padding:4px;font-size:.875rem}}
+.wallet-bridge-dialog .bridge-forward dl{grid-template-columns:auto minmax(0,1fr);gap:8px 14px}
+.wallet-bridge-dialog .bridge-forward dd{text-align:right;margin:0}
+.wallet-bridge-dialog .bridge-forward .funding-address{display:flex;flex-direction:row;align-items:center}
+.wallet-bridge-dialog .funding-address .font-mono,.wallet-bridge-dialog dd.font-mono{font-size:.82rem}
+.wallet-bridge-dialog .bridge-source-funds{gap:4px}
 .funding-dialog::backdrop{background:rgba(15,23,42,.48)}
 .funding-dialog h2{font-size:1.2rem;display:flex;gap:.5rem;align-items:center;line-height:1.5}
 .funding-dialog .modal-header{position:sticky;top:-1.25rem;padding:.75rem 0;background:var(--bg-card);z-index:1}

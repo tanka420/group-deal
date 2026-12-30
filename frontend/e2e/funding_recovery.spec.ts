@@ -68,11 +68,11 @@ test('a wallet-history hash recovers unknown broadcast without a replacement bur
 test('closing and reopening cannot display a late result from the earlier modal generation',async({page})=>{
  const f=await prepare(page,{steps:[{name:'burn',state:'success',txHash:hashes.burn},{name:'mint',state:'success',txHash:hashes.mint}],delay:800});
  await page.getByRole('button',{name:'Kiểm tra trạng thái trên chain'}).click();await expect.poll(()=>f.reads.includes('eth_getTransactionReceipt')).toBe(true);
- await page.getByRole('button',{name:'Đóng nạp USDC'}).click();await openAccountFunding(page);await page.getByRole('button',{name:'CCTP Bridge',exact:true}).click();
+ await page.getByRole('button',{name:'Đóng bridge'}).click();await openAccountFunding(page);await page.getByRole('button',{name:'CCTP Bridge',exact:true}).click();
  await expect(page.getByRole('button',{name:'Kiểm tra trạng thái trên chain'})).toBeEnabled({timeout:8000});await expect(page.getByText(/Receipt Arc xác nhận đã mint/)).toHaveCount(0);await expect(page.getByRole('button',{name:'Lấy báo giá bridge USDC vào Arc'})).toBeDisabled();expect(f.writes).toEqual([]);expect(f.errors).toEqual([]);
 });
 for(const language of ['vi','en'] as const)test('funding dialog keyboard, responsive and '+language,async({page},info)=>{
- const f=await prepare(page,{language});const close=f.dialog.getByRole('button',{name:language==='vi'?'Đóng nạp USDC':'Close funding'});
+ const f=await prepare(page,{language});const close=f.dialog.getByRole('button',{name:language==='vi'?'Đóng bridge':'Close bridge'});
  for(const width of [320,360,390,768,1024,1440,1920]){
   await page.setViewportSize({width,height:900});await expect.poll(async()=>f.dialog.evaluate(node=>{const r=node.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.height<=innerHeight+1&&node.scrollWidth<=node.clientWidth+1;})).toBe(true);
   await page.screenshot({path:info.outputPath('funding-'+language+'-'+width+'.png')});

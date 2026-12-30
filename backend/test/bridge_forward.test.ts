@@ -12,9 +12,12 @@ async function main(){
  const standard={finalityThreshold:2000,minimumFee:0,forwardFee:{med:100000,high:125000}};
  assert.deepEqual(standardFees([standard]),standard.forwardFee);
  for(const rows of [[],[standard,standard],[{...standard,minimumFee:1}],[{...standard,forwardFee:{med:-1,high:12}}]])assert.throws(()=>standardFees(rows));
- for(const source of ['Base_Sepolia','Ethereum_Sepolia','Arbitrum_Sepolia'] as const){
- const signer=ethers.Wallet.createRandom(),sender=signer.address.toLowerCase(),op={...operation,sender,source},route=serverBridgeRoutes[source],f=bridgeFixture(op);
- const scope=bridgeTransferScope({source,sender,recipient:op.recipient,amountBaseUnits:'1250000',forward:{mode:'email',fee:'125000'}});
+ const networks=['Base_Sepolia','Ethereum_Sepolia','Arbitrum_Sepolia','Arc_Testnet'] as const;
+ for(const source of networks)for(const destination of networks){
+ if(source===destination)continue;
+ const target=serverBridgeRoutes[destination];
+ const signer=ethers.Wallet.createRandom(),sender=signer.address.toLowerCase(),op={...operation,sender,source},route=serverBridgeRoutes[source],receiver=destination==='Arc_Testnet'?op.recipient:sender,f=bridgeFixture({...op,recipient:receiver});
+ const scope=bridgeTransferScope({source,sender,recipient:op.recipient,amountBaseUnits:'1250000',forward:{mode:'email',fee:'125000',...(destination==='Arc_Testnet'?{swapTo:'EURC'}:{destination})}});
  assert.throws(()=>bridgeTransferScope({...scope,amountBaseUnits:'125000'}));
  const origin='https://testnet.groupdeal.tech',identity={origin,actorId:'buyer',recipient:op.recipient};
  const draft=newBridgeTransfer(identity.actorId,scope,origin,crypto.randomUUID());
@@ -25,7 +28,7 @@ async function main(){
  const call=forwardCall(scope,'burn'),approval=forwardCall(scope,'approve');
  assert.equal(classifyServerBridgeTransaction(approval,route.chainId,scope),'approve');
  assert.equal(classifyServerBridgeTransaction(call,route.chainId,scope),'burn');
- for(const attack of [{...call,to:route.usdc},{...call,data:call.data.slice(0,-1)+'1'},{...call,value:'0x1'},forwardCall({...scope,recipient:sender},'burn'),forwardCall({...scope,forward:{mode:'email',fee:'125001'}},'burn')])assert.throws(()=>classifyServerBridgeTransaction(attack,route.chainId,scope));
+ for(const attack of [{...call,to:route.usdc},{...call,data:call.data.slice(0,-1)+'1'},{...call,value:'0x1'},forwardCall({...scope,forward:{mode:'email',fee:'125000',...(destination==='Arc_Testnet'?{destination:'Base_Sepolia'}:{})}},'burn'),forwardCall({...scope,forward:{mode:'email',fee:'125001'}},'burn')])assert.throws(()=>classifyServerBridgeTransaction(attack,route.chainId,scope));
  assert.throws(()=>classifyServerBridgeTransaction(call,route.chainId,{...scope,forward:undefined}));
  const transaction={...call,chainId:ethers.toQuantity(route.chainId),gas:'0x50000',gasPrice:'0x1234',nonce:'0x10'};
  const plan=validateForwardPlan(record,{writeId:crypto.randomUUID(),chainId:route.chainId,kind:'burn',transaction,expectedRevision:record.revision});
@@ -33,18 +36,18 @@ async function main(){
  assert.equal(signedForward(raw,plan).hash,ethers.keccak256(raw));
  assert.throws(()=>signedForward(raw,{...plan,transaction:{...transaction,nonce:'0x11'}}));
  assert.throws(()=>validateForwardPlan(record,{...plan,transaction:{...transaction,data:approval.data}}));
- const encode=(msg:string,fee:number)=>msg.slice(0,2+248*2)+ethers.zeroPadValue(sender,32).slice(2)+ethers.toBeHex(125000,32).slice(2)+ethers.toBeHex(fee,32).slice(2)+'0'.repeat(64)+forwardingHook.slice(2);
+ const encode=(msg:string,fee:number)=>msg.slice(0,18)+ethers.toBeHex(target.domain,4).slice(2)+msg.slice(26,2+248*2)+ethers.zeroPadValue(sender,32).slice(2)+ethers.toBeHex(125000,32).slice(2)+ethers.toBeHex(fee,32).slice(2)+'0'.repeat(64)+forwardingHook.slice(2);
  const sent=encode(f.message,0),attested=encode(f.attested,100000);
  const {burn,mint}=f.records,relayer='0x6666666666666666666666666666666666666666';
  burn.tx.input=call.data;burn.tx.to=burn.receipt.to=call.to;
  burn.receipt.logs=[log(serverCctp.messageTransmitter,'MessageSent',[sent])];
- mint.tx.from=mint.receipt.from=relayer;
+ mint.tx.from=mint.receipt.from=relayer;mint.chain=destination;mint.tx.chainId=ethers.toQuantity(target.chainId);
  mint.tx.input=abi.encodeFunctionData('receiveMessage',[attested,'0x'+'4'.repeat(130)]);
  const nonce='0x'+'7'.repeat(64);
- mint.receipt.logs=[log(serverCctp.messageTransmitter,'MessageReceived',[relayer,route.domain,nonce,ethers.zeroPadValue(serverCctp.tokenMessenger,32),2000,'0x'+attested.slice(298)]),log(serverCctp.arcUsdc,'Transfer',[ethers.ZeroAddress,op.recipient,1150000])];
+ mint.receipt.logs=[log(serverCctp.messageTransmitter,'MessageReceived',[relayer,route.domain,nonce,ethers.zeroPadValue(serverCctp.tokenMessenger,32),2000,'0x'+attested.slice(298)]),log(target.usdc,'Transfer',[ethers.ZeroAddress,receiver,1150000])];
  let forwarded:string|undefined,used=1;
  const read:ServerBridgeRead=async<T>(chain,method,args)=>{
-  if(method==='eth_getBlockByNumber')return (chain==='Arc_Testnet'?mint.block:burn.block) as T;
+  if(method==='eth_getBlockByNumber')return (chain===destination?mint.block:burn.block) as T;
   if(method==='cctp_attestation')return {messages:[{status:'complete',eventNonce:nonce,message:attested,forwardTxHash:forwarded}]} as T;
   if(method==='eth_call')return ethers.toBeHex(used,32) as T;
   return f.read<T>(chain,method,args);
@@ -61,11 +64,11 @@ async function main(){
  assert.equal(readServerBridgeRecord(closed,identity).completion?.forwarded?.hash,hashes.mint);
  assert.ok(isFreshClosedBridgeHistory(await inspectServerBridgeTransfer(closed,read),closed));
  used=0;await assert.rejects(inspectServerBridgeTransfer(record,read));used=1;
- mint.receipt.logs[1]=log(serverCctp.arcUsdc,'Transfer',[ethers.ZeroAddress,op.recipient,1250000]);
+ mint.receipt.logs[1]=log(target.usdc,'Transfer',[ethers.ZeroAddress,receiver,1250000]);
  await assert.rejects(inspectServerBridgeTransfer(record,read));
  burn.receipt.logs=[log(serverCctp.messageTransmitter,'MessageSent',[sent.slice(0,-2)+'01'])];
  await assert.rejects(verifyServerBridgeReceipt(scope,'burn',hashes.burn,read));
  }
- console.log('PASS forwarding fees, three sources, scoped proof, signed payload, attestation, relay receipt, fee and replay guards');
+ console.log('PASS forwarding fees, all twelve directed routes, scoped proof, signed payload, attestation, relay receipt, fee and replay guards');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

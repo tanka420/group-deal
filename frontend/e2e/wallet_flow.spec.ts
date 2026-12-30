@@ -23,14 +23,16 @@ for (const language of ['vi','en'] as const) test('wallet guides an empty Arc wa
  await page.getByRole('button',{name:'Testnet Faucet',exact:true}).click();
  const dialog=page.locator('.funding-dialog');
  await expect(dialog.locator('.funding-balance strong')).toHaveText('0 USDC');
- await expect(dialog.getByRole('button',{name:'Testnet Faucet'})).toHaveAttribute('aria-pressed','true');
+ await expect(dialog.getByRole('button',{name:'CCTP Bridge'})).toHaveCount(0);
+ await expect(dialog.locator('#funding-source')).toHaveCount(0);
  await expect(dialog).not.toContainText(/bank|ngân hàng/i);
  await dialog.getByRole('button',{name:en?'Request testnet USDC':'Nhận USDC testnet trực tiếp'}).click();
  await expect(dialog.getByRole('status')).toContainText('Circle Faucet');
  await expect(dialog.getByRole('link')).toHaveAttribute('href','https://faucet.circle.com');
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Bridge USDC',exact:true}).click();
- await expect(dialog.getByRole('button',{name:'CCTP Bridge'})).toHaveAttribute('aria-pressed','true');
+ await expect(dialog).toHaveAccessibleName('Bridge · Testnet');
+ await expect(dialog.locator('.funding-tabs,.funding-balance')).toHaveCount(0);
  await expect(dialog.locator('#funding-source option')).toHaveText(['Ethereum Sepolia','Base Sepolia','Arbitrum Sepolia']);
  await expect(dialog.locator('#funding-amount')).toBeEnabled();
  for (const width of [390,768,1440]) {
@@ -69,6 +71,8 @@ for(const lang of ['vi','en'] as const) test('forwarded email bridge shows sourc
  expect(source).toBe('Base_Sepolia');
  await d.getByRole('button',{name:en?'Request test USDC':'Nhận USDC thử nghiệm',exact:true}).click();
  await expect(d.locator('.bridge-figures').first()).toContainText('20.0 USDC',{timeout:18000});
+ await expect(d.locator('#bridge-destination')).toHaveValue('Arc_Testnet');
+ await expect(d.getByLabel(en?'Destination token':'Token nhận')).toHaveValue('USDC');
  await d.getByRole('button',{name:'MAX'}).click();
  await d.getByRole('button',{name:en?'Review bridge fees':'Xem phí bridge'}).click();
  await expect(d).toContainText('19.875 USDC',{timeout:20000});
@@ -78,6 +82,14 @@ for(const lang of ['vi','en'] as const) test('forwarded email bridge shows sourc
    expect(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
    await page.screenshot({path:info.outputPath('forward-'+lang+'-'+width+'.png')});
  }
+ await d.getByLabel(en?'Destination token':'Token nhận').selectOption('EURC');
+ await expect(d).not.toContainText('19.875 USDC');
+ await expect(d).toContainText(en?'separate swap':'duyệt tỷ giá riêng');
+ await d.locator('#bridge-destination').selectOption('Base_Sepolia');
+ await expect(d.locator('#funding-source')).toHaveValue('Arc_Testnet');
+ await expect(d.getByLabel(en?'Destination token':'Token nhận')).toHaveValue('USDC');
+ await d.getByLabel(en?'Source token':'Token gửi').selectOption('cirBTC');
+ await expect(d.getByRole('button',{name:en?'Open Arc swap':'Mở hoán đổi trên Arc'})).toBeVisible();
  await d.locator('#funding-source').selectOption('Arbitrum_Sepolia');
  await expect(d).not.toContainText('19.875 USDC');
  await expect(d.locator('.funding-address')).toContainText(recipient);
@@ -96,6 +108,15 @@ for(const lang of ['vi','en'] as const) test('forwarded email bridge shows sourc
  await expect(d.locator('.funding-address')).toContainText(principal);
  await expect(d.locator('.bridge-figures').first()).toContainText('17.0 USDC');
  expect(overlap).toBe(false);
+ await d.locator('#funding-source').selectOption('Arc_Testnet');
+ await d.getByLabel(en?'Source token':'Token gửi').selectOption('EURC');
+ await d.getByRole('button',{name:en?'Open Arc swap':'Mở hoán đổi trên Arc'}).click();
+ const swap=page.locator('.wallet-swap-dialog');
+ await expect(swap.locator('select').nth(0)).toHaveValue('EURC');
+ await expect(swap.locator('select').nth(1)).toHaveValue('USDC');
+ await swap.getByRole('button',{name:en?'Close':'Đóng',exact:true}).click();
+ await expect(d.locator('#funding-source')).toHaveValue('Arc_Testnet');
+ await expect(d.locator('#bridge-destination')).toHaveValue('Base_Sepolia');
  expect(state.providerCalls).toEqual([]);expect(state.signs).toBe(1);expect(state.errors).toEqual([]);
 });
 async function fixture(page:Page,circle:boolean|'reauth'=false,missingEmail=false,startSignedIn=true,language:'en'|'vi'='en'){
@@ -136,7 +157,7 @@ test('wallet UI fixture reviews a transfer then sends exactly one fixed nonce ca
 test('wallet UI fixture keeps a rejected signature for hash recovery across reload',async({page})=>{const s=await fixture(page);s.reject=true;await page.getByRole('button',{name:'Send',exact:true}).click();await page.getByLabel('Recipient address').fill(recipient);await page.getByLabel('USDC amount',{exact:true}).fill('1');await page.getByRole('button',{name:'Review transfer',exact:true}).click();let d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await d.getByRole('button',{name:'Send USDC',exact:true}).click();await expect(d.getByRole('alert')).toContainText('Result unconfirmed');await d.getByRole('button',{name:'Close',exact:true}).click();await page.reload();await page.getByRole('button',{name:'Transfers & swaps',exact:true}).click();await page.getByRole('button',{name:'View request',exact:true}).click();d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await d.getByLabel('Wallet history hash (if already sent)').fill('0x'+'f'.repeat(64));await d.getByRole('button',{name:'Check result',exact:true}).click();await expect(d.getByRole('alert')).toContainText('does not match');expect(s.signs).toBe(1);expect(s.records[0].steps[0].state).toBe('SIGNING');expect(s.errors).toEqual([]);});
 test('wallet UI fixture approves exact allowance before a separate swap signature',async({page})=>{const f=await fixture(page);await page.getByRole('button',{name:'Swap',exact:true}).click();const d=page.getByRole('dialog',{name:'Swap tokens',exact:true});await d.getByLabel('You swap',{exact:true}).fill('1');await expect(d.getByRole('button',{name:'Approve exact amount',exact:true})).toBeEnabled();await expect(d).toContainText('0.99 EURC');await expect(d.getByRole('link',{name:'Spender '+ARC_SWAP_ADAPTER,exact:true})).toHaveAttribute('href','https://testnet.arcscan.app/address/'+ARC_SWAP_ADAPTER);expect(f.starts).toBe(0);expect(f.started.size).toBe(0);await d.getByRole('button',{name:'Approve exact amount',exact:true}).click();await expect(d.getByRole('button',{name:'Swap tokens',exact:true})).toBeEnabled();expect(f.signs).toBe(1);await page.waitForTimeout(500);expect(f.signs).toBe(1);await expect(page.getByRole('dialog',{name:'Review wallet transaction',exact:true})).toHaveCount(0);await d.getByRole('button',{name:'Swap tokens',exact:true}).click();await expect(d.getByRole('heading',{name:'Swap complete',exact:true})).toBeVisible();expect(f.signs).toBe(2);expect(f.starts).toBe(1);expect(f.providerCalls[0]).toMatchObject({to:ARC_WALLET_TOKENS.USDC.address,data:erc20.encodeFunctionData('approve',[ARC_SWAP_ADAPTER,1000000n]),nonce:'0x0'});expect(f.providerCalls[1]).toMatchObject({to:ARC_SWAP_ADAPTER,nonce:'0x1'});expect(f.errors).toEqual([]);});
 
-test('bridge approval opens from shared transfers history without re-signing on reload',async({page})=>{
+for(const approved of [false,true])test('bridge approval opens from shared transfers history without re-signing on reload '+(approved?'approved':'requested'),async({page})=>{
  const state=await fixture(page,true,false,true,'vi');
  const id=crypto.randomUUID(),writeId=crypto.randomUUID(),createdAt=Date.now()-3600000;
  const data=erc20.encodeFunctionData('approve',[CCTP_TOKEN_MESSENGER,10000000]);
@@ -144,6 +165,7 @@ test('bridge approval opens from shared transfers history without re-signing on 
   scope:{source:'Base_Sepolia',sender:recipient,recipient:principal,amountBaseUnits:'10000000',forward:{mode:'email',fee:'125000'}},
   origin:new URL(page.url()).origin,nonce:'1'.repeat(64),revision:2,phase:'RESERVED',
   writes:[{id:writeId,kind:'approve',state:'REQUESTED',chainId:84532,nonce:'0',afterBlock:'200',calldataHash:ethers.keccak256(data),requestHash:ethers.id('approval')}]};
+ if(approved){record.revision=3;record.writes[0].state='BROADCAST';record.writes[0].hash=ethers.id('approved')}
  record.sourceAuthorization={messageHash:ethers.id(serverBridgeMessage(record)),authorizedAt:createdAt+1000};
  await page.route('**/api/wallet/flows/?**',route=>{
   expect(new URL(route.request().url()).searchParams.get('includeBridge')).toBe('1');
@@ -154,6 +176,13 @@ test('bridge approval opens from shared transfers history without re-signing on 
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/current'))return route.fulfill({headers:{'X-GroupDeal-Forwarding':'1','X-GroupDeal-Bridge-Renew':'1'},json:{record}});
   if(path.endsWith('/source-balance'))return route.fulfill({json:{usdc:'20000000',native:'100000000000000000'}});
+  if(approved&&path.endsWith('/inspect'))return route.fulfill({json:{inspection:{state:'APPROVED',recordId:id,recordRevision:3,inspectedAt:Date.now(),proofs:[{writeId,proof:{...record.writes[0],caller:recipient,reverted:false,blockNumber:'0xd0',blockHash:ethers.id('approval-block')}}]}}});
+  if(approved&&path.endsWith('/close')){
+   expect(route.request().postDataJSON()).toEqual({mode:'stop-before-burn'});reads++;
+   return route.fulfill({json:{record:{...record,revision:4,phase:'CLOSED',completion:{outcome:'CANCELLED',basis:'BURN_NOT_ISSUED',checkedAt:Date.now(),receipts:[{}]}}}});
+  }
+  if(approved&&path.endsWith('/source-wallet'))return route.fulfill({json:{addresses:[recipient]}});
+  if(approved&&path.endsWith('/forward-fees'))return route.fulfill({json:{med:100000,high:125000}});
   if(path.endsWith('/approval-retry')){
    expect(route.request().postDataJSON()).toEqual({});reads++;
    return route.fulfill({json:{kind:'approve',chainId:84532,expectedRevision:2,writeId,transaction:{chainId:'0x14a34',nonce:'0x0',from:recipient,to:bridgeSources.Base_Sepolia.usdc.toLowerCase(),value:'0x0',gas:'0x10000',gasPrice:'0x1234',data}}});
@@ -164,6 +193,13 @@ test('bridge approval opens from shared transfers history without re-signing on 
  await expect(page.locator('.wallet-activity-list')).toContainText('Bridge · Base Sepolia → Arc');
  await page.getByRole('button',{name:'Xem bridge'}).click();
  const dialog=page.locator('dialog.funding-dialog');
+ if(approved){
+  await dialog.getByRole('button',{name:'Tiếp tục với phí mới'}).click({timeout:15000});
+  await expect(dialog).toContainText('9.875 USDC',{timeout:20000});
+  await expect(dialog.getByRole('button',{name:'Xác nhận ví gửi'})).toBeVisible();
+  expect(reads).toBe(1);expect(state.signs).toBe(0);expect(state.errors).toEqual([]);
+  return;
+ }
  await dialog.getByRole('button',{name:'Kiểm tra lại cấp quyền'}).click({timeout:12000});
  await expect(dialog.getByRole('button',{name:'Duyệt cấp quyền',exact:true})).toBeVisible();
  expect(reads).toBe(1);expect(state.signs).toBe(0);expect(state.errors).toEqual([]);

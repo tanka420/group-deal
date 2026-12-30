@@ -10,9 +10,10 @@ import {bridgeSources,parseUsdc,type BridgeSource} from '../services/paymentSafe
 import {signerHoldMessage} from '../services/signerHoldMessage';
 import {messageText} from '../utils/uiMessage';
 
+type Asset='USDC'|'EURC'|'cirBTC';
 type Mode='email'|'external';
 type Balance={usdc:string;native:string};
-type Props={renewRecord?:string;recipient:string;en:boolean;initial:RecordRow|null;required?:string;dialog:React.RefObject<HTMLDialogElement|null>;
+type Props={startRoute?:{destination:BridgeSource;mode:Mode};swap?:(from:Asset,to:Asset,route?:{destination:BridgeSource;mode:Mode})=>void;renewRecord?:string;recipient:string;en:boolean;initial:RecordRow|null;required?:string;dialog:React.RefObject<HTMLDialogElement|null>;
  onRecord:(r:RecordRow)=>void;onBusy:(value:boolean)=>void;refresh:()=>Promise<unknown>;manual:()=>void};
 const usdc=(n:string|bigint)=>ethers.formatUnits(n,6);
 const senderKey=(id:string)=>'gd_forward_hash:'+id;
@@ -21,17 +22,21 @@ const short=(address:string)=>address.slice(0,8)+'…'+address.slice(-6);
 const validAddress=(x:string)=>ethers.isAddress(x)&&x!==ethers.ZeroAddress;
 const humanError=(vi:string,en:string)=>({vi,en});
 
-export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,onRecord,onBusy,refresh,manual}:Props){
+export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,required,dialog,onRecord,onBusy,refresh,manual}:Props){
  const text=(vi:string,english:string)=>en?english:vi;
  const {user,token,circleCredentials,executeCircleChallenge,executeCircleMessageChallenge,executeCircleTransactionSignature,getSessionEpoch}=useAuth();
  const external=useExternalWallet(),externalRef=useRef(external);externalRef.current=external;
  const eligible=user?.circleWallet?.address.toLowerCase()===recipient;
  const prior=initial?.phase==='RESERVED'?initial:null;
  const [record,setRecord]=useState<RecordRow|null>(prior);
- const [source,setSource]=useState<BridgeSource>(prior?.scope.source??'Base_Sepolia');
- const [mode,setMode]=useState<Mode>(prior?.scope.forward?.mode??(eligible?'email':'external'));
+ const [source,setSource]=useState<BridgeSource>(prior?.scope.source??(startRoute?'Arc_Testnet':'Base_Sepolia'));
+ const [destination,setDestination]=useState<BridgeSource>(prior?.scope.forward?.destination??(!prior&&startRoute?startRoute.destination:'Arc_Testnet'));
+ const [inputToken,setInputToken]=useState<Asset>('USDC'),[outputToken,setOutputToken]=useState<Asset>(prior?.scope.forward?.swapTo??'USDC');
+ const [delivered,setDelivered]=useState(false);
+ const arcSource=source==='Arc_Testnet',gasToken=arcSource?'USDC':'ETH';
+ const [mode,setMode]=useState<Mode>(prior?.scope.forward?.mode??startRoute?.mode??(eligible?'email':'external'));
  const [amount,setAmount]=useState(prior?usdc(prior.scope.amountBaseUnits):required||'1');
- const [choices,setChoices]=useState<string[]|null>(null),[selected,select]=useState('');
+ const [choices,setChoices]=useState<string[]|null>(null),[selected,select]=useState(prior?.scope.sender??'');
  const email=mode==='email',creds=circleCredentials?.userToken;
  const sender=record?.scope.sender??(email?selected:external.address?.toLowerCase()??'');
  const [balance,setBalance]=useState<Balance|null>(null),[version,bump]=useState(0);
@@ -56,7 +61,7 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
  const api=new BridgeServerClient(token!,user!.id,recipient,current,transport);
  const check=(r:RecordRow)=>{
    current();
-   if(r.scope.forward?.mode!==mode||r.scope.source!==source||r.scope.sender!==sender||r.scope.amountBaseUnits!==parseUsdc(amount).toString())throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');
+   if((r.scope.forward?.destination??'Arc_Testnet')!==destination||(r.scope.forward?.swapTo??'USDC')!==outputToken||r.scope.forward?.mode!==mode||r.scope.source!==source||r.scope.sender!==sender||r.scope.amountBaseUnits!==parseUsdc(amount).toString())throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');
    setQuote(null);setRecord(r);onRecord(r);
  };
  const fail=(vi:string,english:string):never=>{throw humanError(vi,english)};
@@ -71,8 +76,8 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
    const hold=signerHoldMessage(code);if(hold)return messageText(hold,en?'en':'vi');
    if(code.includes('NONCE_CHANGED'))return text('Ví đã có giao dịch hoặc đã cấp quyền. Hãy kiểm tra mã giao dịch trước khi tiếp tục.','The wallet has activity or an allowance. Check the transaction hash before continuing.');
    if(code.includes('GAS_CHANGED'))return text('Phí gas đã thay đổi. Kiểm tra lại phí trước khi ký.','Gas changed. Review the fee again before signing.');
-   if(code.includes('FEE_CHANGED'))return text('Phí đã đổi. Dừng trước khi gửi và lấy báo giá mới.','Fees changed. Stop before burning and request a new quote.');
-   if(code.includes('BALANCE_LOW'))return text('Thiếu USDC hoặc ETH ở mạng nguồn. Kiểm tra lại số dư.','Check your source USDC and ETH balances.');
+   if(code.includes('FEE_CHANGED'))return text('Phí đã đổi. Hãy lấy báo giá mới trước khi gửi.','Fees changed. Refresh your quote before sending.');
+   if(code.includes('BALANCE_LOW'))return text('Thiếu USDC hoặc phí gas ở mạng nguồn. Kiểm tra lại số dư.','Check USDC and gas on the source network.');
    if(code.includes('RATE_LIMIT'))return text('Đã đạt giới hạn. Kiểm tra số dư và thử lại sau.','Limit reached. Check balances and retry later.');
    if(code.includes('CIRCLE')||code.includes('SIGNATURE'))return text('Chưa xác nhận được ví email. Kiểm tra yêu cầu trong Circle và đăng nhập lại nếu cần.','Email wallet not confirmed. Check Circle and sign in again if needed.');
    if(code.includes('SESSION'))return text('Ví hoặc phiên đã đổi. Mở lại Wallet và kiểm tra đúng tài khoản.','Wallet or session changed. Reopen Wallet and check the account.');
@@ -84,11 +89,11 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
    try{await action()}catch(e:any){
      if(!alive.current)return;
      setError(e?.vi?text(e.vi,e.en):status(e instanceof BridgeSafetyError?e.code:String(e?.message??'')));
-     try{const latest=await api.current();if(latest?.phase==='RESERVED'&&latest.scope.forward){check(latest);wait(!latest.writes.some(w=>w.state==='REQUESTED')&&!!latest.writes.length)}}catch{}
+     try{const latest=await api.current();if(latest?.phase==='RESERVED'&&latest.scope.forward){check(latest);if(e instanceof BridgeSafetyError&&e.code==='BRIDGE_FORWARD_FEE_CHANGED')setRequote(latest.id);wait(!latest.writes.some(w=>w.state==='REQUESTED')&&!!latest.writes.length)}}catch{}
    }finally{flight.current=false;if(alive.current){setBusy(false);onBusy(false)}}
  };
  const reload=()=>{setQuote(null);setError('');setPlan(null);if(email&&!record&&!selected)refreshInventory(v=>v+1);else bump(v=>v+1)};
- const reset=()=>{setChoices(null);select('');setBalance(null);setNote('');reload()};
+ const reset=()=>{setDelivered(false);setChoices(null);select('');setBalance(null);setNote('');reload()};
  useEffect(()=>{
    let active=true;
    if(email&&creds&&!record){
@@ -115,15 +120,24 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
   const timer=setTimeout(()=>{setQuote(null);setNote(text('Báo giá đã hết hạn.','Quote expired.'))},Math.max(0,quote.expires-Date.now()));
   return()=>clearTimeout(timer);
  },[quote]);
+ const changeNetwork=(from:boolean,next:BridgeSource)=>{
+   const a=from?next:next===source?destination:source;
+   const b=from?(next===destination?source:destination):next;
+   setSource(a);setDestination(b);setInputToken('USDC');setOutputToken('USDC');
+   if(a!==source)reset();else{setDelivered(false);setNote('');reload()}
+ };
  const pending=record?.writes.find(w=>w.state==='REQUESTED');
  const [unseen,setUnseen]=useState('');
  const retry=email&&pending?.kind==='approve'&&((!hash&&!waitingForHash(pending.id))||unseen===pending.id);
- const renew=record&&record.id===renewRecord;
+ const [requote,setRequote]=useState<string>();
+ const renew=record&&(record.id===renewRecord||record.id===requote);
  const burn=record?.writes.find(w=>w.kind==='burn');
+ const firstInspection=useRef(true);
  const [waiting,wait]=useState(Boolean(prior?.writes.length));
  const finish=async(r:RecordRow)=>{
    current();onRecord(r);setRecord(null);wait(false);setPlan(null);setHash('');
-   setNote(r.completion?.outcome==='MINTED'?text('Đã xác nhận USDC về Arc.','USDC received on Arc.'):text('Đã đóng lượt bridge. Kiểm tra hạn mức USDC nếu bạn đã cấp quyền.','Bridge closed. Check your USDC allowance if you approved spending.'));
+   setDelivered(r.completion?.outcome==='MINTED');
+   setNote(r.completion?.outcome==='MINTED'?text('Đã nhận USDC trên ','USDC received on ')+bridgeSources[destination].label:text('Đã đóng lượt bridge. Kiểm tra hạn mức USDC nếu bạn đã cấp quyền.','Bridge closed. Check your USDC allowance if you approved spending.'));
    bump(v=>v+1);await refresh();
  };
  const inspect=async(r:RecordRow)=>{
@@ -159,7 +173,7 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
  };
  useEffect(()=>{
    if(!record||!waiting||busy||error)return;
-   const t=setTimeout(()=>void run(()=>inspect(record)),pending?2500:18000);
+   const t=setTimeout(()=>{firstInspection.current=false;void run(()=>inspect(record))},firstInspection.current?300:pending?2500:18000);
    return()=>clearTimeout(t);
  },[record,waiting,busy,error]);
  const fund=async(asset:'USDC'|'ETH')=>{
@@ -181,10 +195,11 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
  };
  const estimate=async()=>{
    let value=0n;try{value=parseUsdc(amount)}catch{fail('Nhập số USDC lớn hơn 0, tối đa 6 số lẻ.','Enter positive USDC with up to six decimal places.')}
+   if(arcSource&&balance&&value>=BigInt(balance.usdc))fail('Chừa lại USDC để trả phí gas trên Arc.','Leave some USDC for Arc gas.');
    if(!balance||value>BigInt(balance.usdc)||!BigInt(balance.native))throw new BridgeSafetyError('BALANCE_LOW');
    const {AppKit}=await import('@circle-fin/app-kit');
-   canonicalBridgeRoute(new AppKit(),{source,amount,recipient,sender});current();
-   const v:any=await api.request('/forward-fees',{source});
+   canonicalBridgeRoute(new AppKit(),{source,amount,recipient,sender},destination);current();
+   const v:any=await api.request('/forward-fees',{source,destination});
    if(!Number.isSafeInteger(v.high)||v.high<=0||v.high>9999999)throw Error();
    if(value<=BigInt(v.high))fail('Số tiền cần lớn hơn phí chuyển tiếp.','The amount must exceed the forwarding fee.');
    setQuote({fee:String(v.high),expires:Date.now()+60000});
@@ -193,7 +208,7 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
    if(!quote||Date.now()>=quote.expires)throw Error();
    const provider=email?null:externalRef.current.getProvider();
    if(provider)await prompt(()=>assertExternal(provider,source,sender,true));
-   const r=await api.create(crypto.randomUUID(),{source,sender,recipient,amount},{mode,fee:quote.fee});
+   const r=await api.create(crypto.randomUUID(),{source,sender,recipient,amount},{mode,fee:quote.fee,...(destination==='Arc_Testnet'?{}:{destination}),...(outputToken==='USDC'?{}:{swapTo:outputToken})});
    const msg=serverBridgeMessage(r);
    let signature:string;
    if(provider){
@@ -249,14 +264,29 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
      {(['email','external'] as const).map(m=><button key={m} type="button" className="btn btn-secondary" aria-pressed={mode===m} disabled={disabled||m==='email'&&!eligible}
        onClick={()=>{if(mode!==m){setMode(m);reset()}}}>{m==='email'?text('Ví GroupDeal','GroupDeal wallet'):text('Ví bên ngoài','External wallet')}</button>)}
    </div>
-   <label htmlFor="funding-source">{text('Từ mạng','From network')}</label>
-   <select id="funding-source" value={source} disabled={disabled} onChange={e=>{setSource(e.target.value as BridgeSource);reset()}}>
-    {Object.entries(bridgeSources).map(([key,v])=><option key={key} value={key}>{v.label}</option>)}
-   </select>
+   <div className="bridge-route">
+    {(['from','to'] as const).map(side=>{
+      const from=side==='from',chain=from?source:destination,asset=from?inputToken:outputToken;
+      return <div key={side}>
+        <label htmlFor={from?'funding-source':'bridge-destination'}>{from?text('Từ mạng','From network'):text('Đến mạng','To network')}</label>
+        <select id={from?'funding-source':'bridge-destination'} value={chain} disabled={disabled} onChange={e=>changeNetwork(from,e.target.value as BridgeSource)}>
+          {Object.entries(bridgeSources).map(([key,v])=><option key={key} value={key}>{v.label}</option>)}
+        </select>
+        <select aria-label={from?text('Token gửi','Source token'):text('Token nhận','Destination token')} disabled={disabled} value={asset}
+          onChange={e=>{(from?setInputToken:setOutputToken)(e.target.value as Asset);setDelivered(false);reload()}}>
+          <option>USDC</option>
+          {chain==='Arc_Testnet'&&swap&&<><option>EURC</option><option>cirBTC</option></>}
+        </select>
+      </div>
+    })}
+   </div>
+   {inputToken!=='USDC'&&<p>{text('Đổi trên Arc trước, sau đó bridge số USDC nhận được.','Swap on Arc first, then bridge the USDC received.')}</p>}
+   {outputToken!=='USDC'&&<p>{text('Nhận USDC trên Arc, sau đó duyệt tỷ giá riêng để đổi sang ','Receive USDC on Arc, then review a separate swap to ')}{outputToken}.</p>}
+   {email&&arcSource&&<p>{text('Ví bridge email có địa chỉ riêng. Chuyển USDC trên Arc tới địa chỉ gửi bên dưới trước khi bridge.','The email bridge wallet has its own address. Send Arc USDC to the source address below before bridging.')}</p>}
    {authNeeded&&!burn&&<WalletCircleAuth en={en} onBusy={b=>{setBusy(b);onBusy(b);outside(b)}} onReady={reload}/>}
    {email&&!authNeeded&&!record&&choices===null&&!error&&<p role="status">{text('Đang tìm ví email…','Looking up your email wallet…')}</p>}
    {email&&!record&&!authNeeded&&choices?.length===0&&<>
-    <p>{text('Một ví email dùng cho cả ba mạng nguồn. Địa chỉ nhận trên Arc vẫn giữ nguyên.','One email wallet works across all three source networks. Your Arc address stays the same.')}</p>
+    <p>{text('Một ví email dùng cho các mạng nguồn. Địa chỉ nhận trên Arc vẫn giữ nguyên.','One email wallet works across source networks. Your Arc address stays the same.')}</p>
     {btn(text('Tạo ví nguồn cho ','Create source wallet for ')+label,create)}
    </>}
    {!email&&!external.configured&&<p role="status">{text('Chưa cấu hình ví ngoài. Bạn có thể dùng ví email hoặc Testnet Faucet.','External wallets are unavailable. Use your email wallet or Testnet Faucet.')}</p>}
@@ -265,23 +295,25 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
    {sender&&<div className="bridge-source-funds">
      <strong>{text('Ví gửi','Source address')}</strong>
      <div className="funding-address"><span className="font-mono">{sender}</span>{btn(text('Chép','Copy'),async()=>{await navigator.clipboard.writeText(sender);setNote(text('Đã chép địa chỉ gửi.','Source address copied.'))},true)}</div>
-     <div className="bridge-figures">{balance?<span>{usdc(balance.usdc)} USDC · {ethers.formatEther(balance.native)} ETH</span>:<span>{readError?text('Chưa đọc được số dư','Balance unavailable'):text('Đang đọc số dư…','Loading balances…')}</span>}
+     <div className="bridge-figures">{balance?<span>{usdc(balance.usdc)} USDC · {ethers.formatEther(balance.native)} {gasToken}</span>:<span>{readError?text('Chưa đọc được số dư','Balance unavailable'):text('Đang đọc số dư…','Loading balances…')}</span>}
       <button className="btn btn-secondary" type="button" disabled={busy} onClick={reload}>{text('Cập nhật','Refresh')}</button></div>
      {canFund&&balance&&<>
        {email&&creds&&BigInt(balance.usdc)===0n&&btn(text('Nhận USDC thử nghiệm','Request test USDC'),()=>fund('USDC'),true)}
-       {email&&creds&&BigInt(balance.native)===0n&&btn(text('Nhận ETH thử nghiệm','Request test ETH'),()=>fund('ETH'),true)}
-       <p>{text('Gas bằng ETH trên ','Gas in ETH on ')}{label}. <a href="https://faucet.circle.com/" target="_blank" rel="noreferrer">Circle Faucet · {label}</a></p>
+       {!arcSource&&email&&creds&&BigInt(balance.native)===0n&&btn(text('Nhận ETH thử nghiệm','Request test ETH'),()=>fund('ETH'),true)}
+       <p>{text('Phí gas bằng ','Gas in ')}{gasToken} · {label}. <a href="https://faucet.circle.com/" target="_blank" rel="noreferrer">Circle Faucet · {label}</a></p>
      </>}
    </div>}
    <label htmlFor="funding-amount">{text('Số USDC cần bridge','USDC amount to bridge')}</label>
    <div className="bridge-figures"><input id="funding-amount" value={amount} disabled={disabled} inputMode="decimal" maxLength={30} onChange={e=>{setAmount(e.target.value);setQuote(null);setError('')}}/>
-     <button type="button" className="btn btn-secondary" disabled={disabled||!balance||!BigInt(balance.usdc)} onClick={()=>{setAmount(usdc(balance!.usdc));setQuote(null)}}>MAX</button></div>
-   <dl><dt>{text('Đến','To')}</dt><dd>Arc Testnet</dd><dt>{text('Ví nhận','Recipient')}</dt><dd className="font-mono">{recipient}</dd>
+     <button type="button" className="btn btn-secondary" disabled={disabled||arcSource||!balance||!BigInt(balance.usdc)} onClick={()=>{setAmount(usdc(balance!.usdc));setQuote(null)}}>MAX</button></div>
+   <dl><dt>{text('Đến','To')}</dt><dd>{bridgeSources[destination].label} · USDC</dd><dt>{text('Ví nhận','Recipient')}</dt><dd className="font-mono">{destination==='Arc_Testnet'?recipient:sender||'—'}</dd>
     {f&&<><dt>{text('Phí tối đa','Max fee')}</dt><dd>{usdc(f.fee)} USDC</dd>
      <dt>{text('Nhận tối thiểu','Minimum received')}</dt><dd><strong>{usdc(parseUsdc(amount)-BigInt(f.fee))} USDC</strong></dd></>}
    </dl>
-   <p>{text('Circle chuyển USDC về Arc sau khi mạng nguồn xác nhận. Ví nhận không cần có sẵn USDC.','Circle delivers USDC after source finality. The Arc wallet can start empty.')}</p>
-   {!record&&!quote&&btn(text('Xem phí bridge','Review bridge fees'),estimate,false,!balance||authNeeded||!sender)}
+   {destination!=='Arc_Testnet'&&<p>{text('USDC sẽ về cùng địa chỉ ví gửi trên mạng đích.','USDC goes to the source wallet address on the destination network.')}</p>}
+   {inputToken!=='USDC'&&swap&&btn(text('Mở hoán đổi trên Arc','Open Arc swap'),async()=>swap(inputToken,'USDC',{destination,mode}))}
+   {delivered&&outputToken!=='USDC'&&swap&&btn(text('Đổi USDC sang ','Swap USDC to ')+outputToken,async()=>swap('USDC',outputToken))}
+   {inputToken==='USDC'&&!record&&!quote&&!delivered&&btn(text('Xem phí bridge','Review bridge fees'),estimate,false,!balance||authNeeded||!sender)}
    {quote&&!record&&<><p>{text('Ký xác nhận ví gửi trước. Bạn sẽ duyệt riêng từng giao dịch.','Sign to verify the source wallet. Review each transaction separately.')}</p>
      {btn(text('Xác nhận ví gửi','Verify source wallet'),prove)}</>}
    {record&&<>
@@ -291,11 +323,19 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
     {pending&&!waiting&&<><label htmlFor="forward-hash">{text('Dán mã giao dịch đã gửi để đối chiếu. Không gửi lại.','Paste the submitted transaction hash to check it. Do not resend.')}</label>
      <input id="forward-hash" value={hash} onChange={e=>{setHash(e.target.value.trim());setUnseen('');setPlan(null);setError('')}}/></>}
     {!!record.writes.length&&btn(text('Kiểm tra giao dịch','Check transfer'),()=>inspect(record),true)}
-    {!waiting&&!pending&&!burn&&renew&&<p>{text('Phiên cũ đã kết thúc. Đóng lệnh này rồi tạo bridge mới. Hạn mức đã cấp vẫn dùng được.','The previous session ended. Close this request and start a new bridge. Existing approval remains available.')}</p>}
+    {!waiting&&!pending&&!burn&&renew&&<>
+     <p>{record.writes.length?text('Đã cấp quyền. Lấy phí mới để tiếp tục với hạn mức hiện có.','Approved. Refresh fees to continue using your allowance.'):text('Phiên đã đổi. Kiểm tra lại phí trước khi ký.','Session changed. Review fees again before signing.')}</p>
+     {btn(text('Tiếp tục với phí mới','Continue with updated fees'),async()=>{
+       if(!email&&externalRef.current.address?.toLowerCase()!==sender)fail('Kết nối đúng ví gửi.','Connect the original source wallet.');
+       const closed=await api.close(record,'stop-before-burn');
+       current();onRecord(closed);setRecord(null);setHash('');setPlan(null);select(sender);
+       await estimate();
+     },false,authNeeded||!balance)}
+    </>}
     {!waiting&&(retry||(!pending&&!renew))&&!burn&&!authNeeded&&<>
      {plan?<div className="funding-quote">
        <strong>{plan.kind==='approve'?text('Cấp quyền USDC cho Circle TokenMessenger','Approve USDC for Circle TokenMessenger'):text('Gửi USDC qua CCTP','Burn USDC via CCTP')}</strong>
-       <p>{text('Gas tối đa','Maximum gas')} · {ethers.formatEther(BigInt(plan.transaction.gas)*BigInt(plan.transaction.gasPrice))} ETH</p>
+       <p>{text('Gas tối đa','Maximum gas')} · {ethers.formatEther(BigInt(plan.transaction.gas)*BigInt(plan.transaction.gasPrice))} {gasToken}</p>
        <p className="font-mono">{plan.transaction.to}</p>
        {btn(plan.kind==='approve'?text('Duyệt cấp quyền','Confirm approval'):text('Xác nhận gửi USDC','Confirm USDC transfer'),()=>dispatch(record,plan))}
      </div>:btn(retry?text('Kiểm tra lại cấp quyền','Review approval again'):text('Kiểm tra phí giao dịch','Review transaction fee'),()=>preview(record))}
@@ -304,9 +344,10 @@ export function ForwardBridge({renewRecord,recipient,en,initial,required,dialog,
      {btn(text('Dừng trước khi gửi','Stop before sending'),async()=>finish(await api.close(record,'stop-before-burn')),true)}
     </>}
    </>}
+   {delivered&&btn(text('Bridge lần nữa','New bridge'),async()=>{setDelivered(false);setNote('');setAmount('1')},true)}
    {busy&&<p role="status">{text('Đang xử lý…','Working…')}</p>}
    {note&&<p role="status">{note}</p>}
    {error&&<div role="alert">{error}{!record&&<button type="button" className="btn btn-secondary" onClick={reload}>{text('Thử lại','Try again')}</button>}</div>}
-   {!record&&external.configured&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={manual}>{text('Tự nhận trên Arc bằng ví ngoài','Mint manually with an external wallet')}</button>}
+   {!record&&!delivered&&destination==='Arc_Testnet'&&outputToken==='USDC'&&external.configured&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={manual}>{text('Tự nhận trên Arc bằng ví ngoài','Mint manually with an external wallet')}</button>}
  </section>;
 }

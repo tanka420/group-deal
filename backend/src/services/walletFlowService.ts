@@ -49,7 +49,7 @@ export class WalletFlowService{
       if(r.accountId!==proof.account.id)throw new WalletFlowError('WALLET_HISTORY_UNAVAILABLE',503);
       if(!('scope' in r))return walletFlowDto(r);
       return {kind:'BRIDGE' as const,id:r.id,accountId:r.accountId,principal:r.scope.recipient,createdAt:r.createdAt,
-        source:r.scope.source,amount:r.scope.amountBaseUnits,outcome:r.completion?.outcome??(r.writes.some(w=>w.kind==='burn')?'TRANSFERRING':'APPROVING'),
+        source:r.scope.source,destination:r.scope.forward?.destination??"Arc_Testnet",swapTo:r.scope.forward?.swapTo,amount:r.scope.amountBaseUnits,outcome:r.completion?.outcome??(r.writes.some(w=>w.kind==='burn')?'TRANSFERRING':'APPROVING'),
         approval:r.writes.find(w=>w.kind==='approve')?.hash,burn:r.writes.find(w=>w.kind==='burn')?.hash,
         mint:r.completion?.forwarded?.hash??r.writes.filter(w=>w.kind==='mint').at(-1)?.hash};
     });

@@ -1,7 +1,7 @@
 import { ethers } from 'ethers';
 import { z } from 'zod';
 import { BridgeTransferError, type BridgeTransferRecord, type BridgeTransferScope } from '../domain/bridgeTransfer';
-import { serverBridgeRoutes, serverCctp, serverBridgeAbi, forwardingHook, type ServerBridgeRead } from '../domain/bridgeReceipt';
+import { destinationOf, mintAddress, serverBridgeRoutes, serverCctp, serverBridgeAbi, forwardingHook, type ServerBridgeRead } from '../domain/bridgeReceipt';
 import { bridgeRequestInput, prepareServerBridgeRequest } from '../domain/bridgeRequest';
 
 type Source = BridgeTransferScope['source'];
@@ -24,9 +24,10 @@ export function standardFees(data:unknown){
   if(standard.length!==1||standard[0].minimumFee!==0||standard[0].forwardFee.high<standard[0].forwardFee.med)return bad('BRIDGE_FORWARD_FEE_UNAVAILABLE');
   return standard[0].forwardFee;
 }
-export async function forwardFees(source:Source){
+export async function forwardFees(source:Source,destination:Source='Arc_Testnet'){
+  if(source===destination)return bad('BRIDGE_ROUTE_INVALID');
   try {
-    const response=await fetch('https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/'+serverBridgeRoutes[source].domain+'/26?forward=true',{redirect:'error',signal:AbortSignal.timeout(7000)});
+    const response=await fetch('https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/'+serverBridgeRoutes[source].domain+'/'+serverBridgeRoutes[destination].domain+'?forward=true',{redirect:'error',signal:AbortSignal.timeout(7000)});
     if(!response.ok)throw Error();
     return standardFees(await response.json());
   } catch {return bad('BRIDGE_FORWARD_FEE_UNAVAILABLE');}
@@ -36,7 +37,7 @@ export function forwardCall(s:BridgeTransferScope,kind:'approve'|'burn'){
   const route=serverBridgeRoutes[s.source],messenger=serverCctp.tokenMessenger;
   const data=kind==='approve'
     ?serverBridgeAbi.encodeFunctionData('approve',[messenger,s.amountBaseUnits])
-    :serverBridgeAbi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,26,ethers.zeroPadValue(s.recipient,32),route.usdc,ethers.ZeroHash,s.forward.fee,2000,forwardingHook]);
+    :serverBridgeAbi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,serverBridgeRoutes[destinationOf(s)].domain,ethers.zeroPadValue(mintAddress(s),32),route.usdc,ethers.ZeroHash,s.forward.fee,2000,forwardingHook]);
   return {from:s.sender,to:(kind==='approve'?route.usdc:messenger).toLowerCase(),data,value:'0x0'};
 }
 // A fresh Circle challenge may only finish the outstanding approval. It never
@@ -69,7 +70,7 @@ export async function retryApprovalPlan(record:BridgeTransferRecord,read:ServerB
 export async function previewForward(record:BridgeTransferRecord,read:ServerBridgeRead) {
   const s=record.scope;
   if(!s.forward||record.phase!=='RESERVED'||record.writes.some(w=>w.state==='REQUESTED'||w.kind==='burn'))return bad('BRIDGE_TRANSFER_WRITE_UNRESOLVED');
-  const [balances,fees]=await Promise.all([sourceBalance(s.source,s.sender,read),forwardFees(s.source)]);
+  const [balances,fees]=await Promise.all([sourceBalance(s.source,s.sender,read),forwardFees(s.source,destinationOf(s))]);
   if(Number(s.forward.fee)<fees.med)return bad('BRIDGE_FORWARD_FEE_CHANGED');
   const kind=BigInt(balances.allowance)>=BigInt(s.amountBaseUnits)?'burn':'approve';
   const chainId=serverBridgeRoutes[s.source].chainId;

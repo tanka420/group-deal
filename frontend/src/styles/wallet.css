@@ -4,9 +4,10 @@
 .wallet-workspace h2{font-size:1.2rem;margin:0}.wallet-workspace p{line-height:1.65;margin:0}
 .wallet-workspace>.wallet-history{display:flex;flex-direction:column;min-height:0}
 .wallet-card-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.wallet-balance{font-size:clamp(2rem,5vw,3rem);font-weight:750;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.wallet-balance span{font-size:1rem;color:var(--text-secondary);letter-spacing:0}
-.wallet-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.wallet-shortcuts .btn{font-size:.85rem;padding:10px 8px;min-height:44px;white-space:normal}
+.wallet-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.wallet-shortcuts .btn{font-size:.85rem;padding:10px 8px;min-height:44px;white-space:normal}
 .wallet-assets{display:grid;gap:16px;border-top:1px solid var(--border-subtle);padding-top:20px;margin:0}.wallet-assets>div{display:flex;justify-content:space-between;gap:16px}.wallet-assets dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
-.wallet-funding{display:grid;gap:12px}.wallet-funding .wallet-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}.wallet-summary>.wallet-shortcuts{margin-bottom:-10px}.wallet-funding p{font-size:.9rem;color:var(--text-secondary)}
+.wallet-funding{display:grid;gap:12px}.wallet-funding .wallet-shortcuts{grid-template-columns:1fr}
+@media(max-width:600px){.wallet-summary>.wallet-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}.wallet-summary>.wallet-shortcuts{margin-bottom:-10px}.wallet-funding p{font-size:.9rem;color:var(--text-secondary)}
 .wallet-swap-form,.wallet-send-form{display:grid;gap:16px}.wallet-field{display:grid;gap:8px;font-size:.9rem;font-weight:600;margin:0;min-width:0}.wallet-field .form-input{width:100%;font-weight:400}
 .wallet-asset-control{display:flex;align-items:center;gap:12px;border:1px solid var(--border-medium);border-radius:12px;padding:12px;min-height:64px;background:white;min-width:0}.wallet-asset-control:focus-within{outline:2px solid var(--primary);outline-offset:2px}
 .wallet-asset-control input,.wallet-asset-control output{border:0;background:transparent;min-width:0;width:100%;font:600 1.5rem var(--font-body);color:var(--text-primary)}.wallet-asset-control input:focus{outline:none}.wallet-asset-control select{font:inherit;min-height:44px;padding:8px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-tertiary);color:var(--text-primary)}

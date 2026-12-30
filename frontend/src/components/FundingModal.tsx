@@ -25,6 +25,9 @@ import '../styles/funding.css';
 
 export type FundingMethod = 'FAUCET' | 'BRIDGE';
 interface FundingModalProps {
+  standalone?:boolean;
+  startRoute?:React.ComponentProps<typeof ForwardBridge>['startRoute'];
+  onSwap?:React.ComponentProps<typeof ForwardBridge>['swap'];
   initialTab?: FundingMethod;
   isOpen: boolean;
   onClose: () => void;
@@ -70,7 +73,17 @@ function fundingError(error: unknown): UiMessage {
 }
 const issue = (vi: string, en: string): never => { throw new UiError(uiMessage(vi, en)); };
 
-export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET', isOpen, onClose, requiredUsdc, onContinueCheckout, walletSnapshot }) => {
+export function FundingModal(props:FundingModalProps){
+  if(!props.isOpen)return null;
+  return <WalletFundingAction key={props.initialTab} {...props}/>;
+}
+
+function WalletFundingAction(props:FundingModalProps){
+  const [view,openView]=useState<FundingMethod>(props.initialTab??'FAUCET');
+  return <FundingDialog {...props} key={view} initialTab={view} openView={openView}/>;
+}
+
+const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)=>void}> = ({ standalone=false,onSwap,startRoute,openView,initialTab = 'FAUCET', isOpen, onClose, requiredUsdc, onContinueCheckout, walletSnapshot }) => {
   const { language } = useLanguage();
   const text = (vi: string, en: string) => language === 'vi' ? vi : en;
   const show = (message: UiMessage) => messageText(message, language);
@@ -80,7 +93,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
   const { token, user, getSessionEpoch } = useAuth();
   const external = useExternalWallet();const externalRef=useRef(external);externalRef.current=external;
   const [renewRecord,setRenewRecord]=useState<string>(),[forwarding,setForwarding]=useState(false),[manual,setManual]=useState(false);
-  const [tab, setTab] = useState<FundingMethod>(initialTab);
+  const tab=initialTab;
   const [source, setSource] = useState<BridgeSource>('Ethereum_Sepolia');
   const [amount, setAmount] = useState('1');
   const [quote, setQuote] = useState<PreparedQuote|null>(null);
@@ -144,7 +157,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
   }, [quote]);
   useEffect(() => {
     if (isOpen) {
-      setTab(initialTab); if(!busyRef.current)setBusy(false); setFaucetMessage(null); setAmount(requiredUsdc || '1');
+      if(!busyRef.current)setBusy(false); setFaucetMessage(null); setAmount(requiredUsdc || '1');
     }
   }, [isOpen, initialTab, requiredUsdc, account, token]);
   useEffect(() => {
@@ -170,7 +183,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
 
   const client=(current:()=>boolean)=>{if(!token||!user||!account)throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');return new BridgeServerClient(token,user.id,account,()=>{if(!current())throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');});};
   const syncServer=async(api:BridgeServerClient,r:ServerBridgeRecord,own:BridgeJournal|null)=>{let record=r;if(own){if(own.id!==r.id)throw new BridgeSafetyError('BRIDGE_SERVER_RECORD_CONFLICT');for(const w of own.writes){const selected=record.writes.find(p=>p.id===w.id);if(w.hash&&selected?.state==='REQUESTED'){if(w.dataHash!==selected.calldataHash||w.nonce!==selected.nonce||w.afterBlock!==selected.afterBlock)throw new BridgeSafetyError('BRIDGE_SERVER_RECORD_CONFLICT');record=await api.attach(record,w.id,w.hash);}}}const restored=serverBridgeJournal(record,own);saveServerBridgeJournal(restored,localStorage,sessionStorage);return{record,journal:restored};};
-  useEffect(()=>{if(!account||!token||!user||!isOpen)return;let active=true;const sessionCurrent=capture(),current=()=>active&&sessionCurrent();void(async()=>{try{const api=client(current),local=loadBridgeJournal(account,localStorage,sessionStorage),record=await api.current();if(!current())return;setForwarding(api.forwarding);setRenewRecord(api.renewBridge?record?.id:undefined);
+  useEffect(()=>{if(!account||!token||!user||!isOpen||(standalone&&initialTab==='FAUCET'))return;let active=true;const sessionCurrent=capture(),current=()=>active&&sessionCurrent();void(async()=>{try{const api=client(current),local=loadBridgeJournal(account,localStorage,sessionStorage),record=await api.current();if(!current())return;setForwarding(api.forwarding);setRenewRecord(api.renewBridge?record?.id:undefined);
     if(record?.scope.forward&&(!local||record.phase==='RESERVED')){
       setServerRecord(record);setServerReady(true);return;
     }
@@ -349,22 +362,19 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
   };
   if (!isOpen) return null;
   return createPortal(
-    <dialog ref={dialog} className="funding-dialog" aria-labelledby="funding-title" onCancel={event => { event.preventDefault(); onCloseRef.current(); }} onClick={event => {
+    <dialog ref={dialog} className={tab==='BRIDGE'?'funding-dialog wallet-bridge-dialog':'funding-dialog'} aria-labelledby="funding-title" onCancel={event => { event.preventDefault(); onCloseRef.current(); }} onClick={event => {
       if (isDialogBackdropClick(event)) onClose();
     }} onKeyDown={event => {
       trapDialogTab(event.nativeEvent, event.currentTarget, document.getElementById('funding-title'));
     }}>
-      <div className="modal-header"><h2 id="funding-title" tabIndex={-1}><Coins size={22} aria-hidden="true" />{text('Nạp USDC — Arc Testnet','Add USDC — Arc Testnet')}</h2><button type="button" className="modal-close" onClick={onClose} aria-label={text('Đóng nạp USDC','Close funding')}><X size={18} /></button></div>
-      <div className="funding-balance"><div><span>{text('Số dư ví người mua (Arc Testnet)','Buyer wallet balance (Arc Testnet)')}</span><strong className="font-mono">{!account ? text('Chưa kết nối ví','No connected wallet') : usdcBalance === null ? text('Đang tải số dư...','Loading balance...') : `${usdcBalance} USDC`}</strong></div><span><Fuel size={14} aria-hidden="true" />{text('Gas trừ từ cùng số dư','Gas uses the same balance')}</span></div>
+      <div className="modal-header"><h2 id="funding-title" tabIndex={-1}><Coins size={22} aria-hidden="true" />{tab==='BRIDGE'?'Bridge · Testnet':text('Nạp USDC — Arc Testnet','Add USDC — Arc Testnet')}</h2><button type="button" className="modal-close" onClick={onClose} aria-label={tab==='BRIDGE'?text('Đóng bridge','Close bridge'):text('Đóng nạp USDC','Close funding')}><X size={18} /></button></div>
+      {tab==='FAUCET'&&<div className="funding-balance"><div><span>{text('Số dư ví người mua (Arc Testnet)','Buyer wallet balance (Arc Testnet)')}</span><strong className="font-mono">{!account ? text('Chưa kết nối ví','No connected wallet') : usdcBalance === null ? text('Đang tải số dư...','Loading balance...') : `${usdcBalance} USDC`}</strong></div><span><Fuel size={14} aria-hidden="true" />{text('Gas trừ từ cùng số dư','Gas uses the same balance')}</span></div>}
       {!walletSnapshot && balanceError && <p role="status">{text('Chưa đọc được số dư mới. Kiểm tra lại trước khi mua.','The latest balance could not be read. Check again before buying.')}</p>}
       {requiredUsdc && <p>{text('Nạp USDC không tạo đơn hàng.','Adding USDC does not create an order.')}</p>}
       {feeReview&&<BridgeFeeReview key={feeReview.request.id} request={feeReview.request} changed={feeReview.changed} onCancel={()=>cancelFee()} onApprove={budget=>{const pending=feeResolver.current;feeResolver.current=null;setFeeReview(null);pending?.resolve(budget);}}/>}
       {sourceProof&&<div className="funding-panel funding-source-proof" aria-labelledby="funding-source-proof-title"><h3 id="funding-source-proof-title" tabIndex={-1}>{text('Xác nhận quyền sở hữu ví nguồn','Confirm source wallet ownership')}</h3><p>{text('Chữ ký này gắn ví nguồn với lượt bridge bên dưới. Nó không gửi giao dịch, tiêu tiền hoặc thêm ví đăng nhập. Sau đó, bạn vẫn duyệt phí riêng cho từng bước.','This signature binds the source wallet to this bridge. It submits no transaction, spends no funds and adds no sign-in wallet. You will still review fees separately for each step.')}</p><dl><dt>{text('Ví nguồn','Source wallet')}</dt><dd className="font-mono">{sourceProof.scope.sender}</dd><dt>{text('Mạng nguồn','Source network')}</dt><dd>{bridgeSources[sourceProof.scope.source].label}</dd><dt>USDC</dt><dd>{ethers.formatUnits(sourceProof.scope.amountBaseUnits,6)}</dd><dt>{text('Ví nhận trên Arc','Recipient on Arc')}</dt><dd className="font-mono">{sourceProof.scope.recipient}</dd></dl><details><summary>{text('Xem thông điệp sẽ ký','View the message to sign')}</summary><pre>{serverBridgeMessage(sourceProof)}</pre></details><div className="funding-proof-actions"><button type="button" className="btn btn-secondary" onClick={()=>cancelSource()}>{text('Dừng và giữ hồ sơ','Stop and keep the record')}</button><button type="button" className="btn btn-primary" onClick={()=>{const pending=sourceResolver.current;sourceResolver.current=null;setSourceProof(null);pending?.resolve();}}>{text('Xác nhận ví nguồn trong ví','Confirm source wallet in wallet')}</button></div></div>}
-      {!feeReview&&!sourceProof&&<div className="funding-tabs" role="group" aria-label={text('Cách nạp tiền','Funding method')}>
-        <button type="button" className={`btn btn-sm ${tab === 'FAUCET' ? 'btn-primary':'btn-secondary'}`} aria-pressed={tab === 'FAUCET'} disabled={busy} onClick={() => setTab('FAUCET')}>Testnet Faucet</button>
-        <button type="button" className={`btn btn-sm ${tab === 'BRIDGE' ? 'btn-primary':'btn-secondary'}`} aria-pressed={tab === 'BRIDGE'} disabled={faucetBusy} onClick={() => setTab('BRIDGE')}>CCTP Bridge</button>
-      </div>}
       {!feeReview&&!sourceProof&&tab === 'FAUCET' && <div className="funding-panel">
+        {!standalone&&<button type="button" className="btn btn-secondary" disabled={faucetBusy} onClick={()=>openView('BRIDGE')}>CCTP Bridge</button>}
         <p>{text('Nhận USDC testnet cho địa chỉ bên dưới. Token testnet dùng để kiểm thử và không có giá trị tiền thật.','Receive testnet USDC at the address below. Testnet tokens are for testing and have no real monetary value.')}</p>
         {account ? <div className="funding-address"><span className="font-mono">{account}</span><button type="button" className="btn btn-sm btn-secondary" onClick={() => void copyAddress()}>{copied ? <Check size={14} aria-hidden="true" />:<Copy size={14} aria-hidden="true" />}{copied ? text('Đã chép','Copied'):text('Chép','Copy')}</button></div> : <p>{text('Hãy đăng nhập và chọn ví nhận trước.','Sign in and select a recipient wallet first.')}</p>}
         <button type="button" className="btn btn-primary" disabled={!token || !account || faucetBusy} onClick={() => void claimFaucet()}>{faucetBusy ? text('Đang yêu cầu faucet...','Requesting faucet...'):text('Nhận USDC testnet trực tiếp','Request testnet USDC')}</button>
@@ -372,13 +382,13 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
         <a className="btn btn-secondary" href="https://faucet.circle.com" target="_blank" rel="noreferrer">{text('Faucet dự phòng (Circle)','Alternative faucet (Circle)')}<ExternalLink size={14} aria-hidden="true" /></a>
         <button type="button" className="btn btn-secondary" disabled={!account} onClick={() => void refreshBalance()}>{text('Tôi đã nhận USDC — cập nhật số dư','I received USDC — refresh balance')}</button>
       </div>}
-      {!feeReview&&!sourceProof&&tab==='BRIDGE'&&automatic&&account&&<ForwardBridge renewRecord={renewRecord} key={user?.id+':'+account+':'+getSessionEpoch()} recipient={account.toLowerCase()} en={language==='en'} initial={serverRecord?.scope.forward?serverRecord:null} dialog={dialog} required={requiredUsdc} onBusy={setBusy} onRecord={setServerRecord} refresh={refreshBalance} manual={()=>{setManual(true);setQuote(null)}}/>}
+      {!feeReview&&!sourceProof&&tab==='BRIDGE'&&automatic&&account&&<ForwardBridge startRoute={startRoute} swap={onSwap} renewRecord={renewRecord} key={user?.id+':'+account+':'+getSessionEpoch()} recipient={account.toLowerCase()} en={language==='en'} initial={serverRecord?.scope.forward?serverRecord:null} dialog={dialog} required={requiredUsdc} onBusy={setBusy} onRecord={setServerRecord} refresh={refreshBalance} manual={()=>{setManual(true);setQuote(null)}}/>}
       {!feeReview&&!sourceProof&&tab === 'BRIDGE' && !automatic&& <div className="funding-panel">
         {canForward&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>{setManual(false);setQuote(null);setError(null)}}>{text('Nhận tự động qua Circle','Receive automatically via Circle')}</button>}
         {!external.configured && <p>{text('Kết nối ví ngoài chưa được cấu hình. Có thể dùng Circle faucet.', 'The external wallet connection is not configured. Circle faucet remains available.')}</p>}
         <p>{text('Dùng ví ngoài có USDC và ETH trên mạng nguồn. Ví ký cũng cần USDC trên Arc để trả phí nhận tiền.', 'Use an external wallet with USDC and ETH on the source network. The signer also needs USDC on Arc to pay the mint fee.')}</p>
         <label htmlFor="funding-source">{text('Mạng nguồn','Source network')}</label>
-        <select id="funding-source" value={source} disabled={lockRoute} onChange={event => {setError(null); setProgress(null); setSource(event.target.value as BridgeSource);}}>{Object.entries(bridgeSources).map(([key, value]) => <option value={key} key={key}>{value.label}</option>)}</select>
+        <select id="funding-source" value={source} disabled={lockRoute} onChange={event => {setError(null); setProgress(null); setSource(event.target.value as BridgeSource);}}>{Object.entries(bridgeSources).filter(([k])=>k!=='Arc_Testnet').map(([key, value]) => <option value={key} key={key}>{value.label}</option>)}</select>
         <label htmlFor="funding-amount">{text('Số USDC cần bridge','USDC amount to bridge')}</label>
         <input id="funding-amount" inputMode="decimal" maxLength={80} value={amount} disabled={lockRoute} onChange={event => {setError(null); setProgress(null); setAmount(event.target.value);}} />
         <dl><dt>{text('Đích','Destination')}</dt><dd>Arc Testnet (5042002)</dd><dt>{text('Ví nhận','Recipient')}</dt><dd className="font-mono">{account || text('Hãy đăng nhập trước','Sign in first')}</dd></dl>
@@ -398,7 +408,7 @@ export const FundingModal: React.FC<FundingModalProps> = ({ initialTab = 'FAUCET
           <strong>{shortfall.network}</strong>
           <span className="font-mono">{shortfall.sender}</span>
           {shortfall.network === 'Arc Testnet' && shortfall.sender.toLowerCase() === account?.toLowerCase()
-            ? <button type="button" className="btn btn-secondary" onClick={()=>setTab('FAUCET')}>{text('Mở faucet cho ví ký', 'Open faucet for signing wallet')}</button>
+            ? <button type="button" className="btn btn-secondary" onClick={()=>openView('FAUCET')}>{text('Mở faucet cho ví ký', 'Open faucet for signing wallet')}</button>
             : <a className="btn btn-secondary" href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle Faucet <ExternalLink size={14} aria-hidden="true"/></a>}
         </div>}
         {token && account && <p aria-live="polite" data-bridge-server={serverReady?'ready':'unavailable'}>

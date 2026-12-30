@@ -10,9 +10,9 @@ import {ARC_WALLET_TOKENS,formatWalletAmount,parseWalletAmount,type ArcWalletTok
 import {readWalletOperation,walletRequest,walletError,WalletUiError,type WalletOperation} from '../services/walletFlow';
 
 /** Quotes only. Reserving a nonce and opening a signer remain explicit review actions. */
-export function WalletSwap({open,balance,onChange,onClose}:{open:boolean;balance:(symbol:ArcWalletToken)=>string;onChange:(r:WalletOperation)=>void;onClose:()=>void}){
+export function WalletSwap({open,balance,onChange,onClose,initialPair}:{initialPair?:[ArcWalletToken,ArcWalletToken];open:boolean;balance:(symbol:ArcWalletToken)=>string;onChange:(r:WalletOperation)=>void;onClose:()=>void}){
  const {user,token,getSessionEpoch}=useAuth(),{account,walletMode}=useWeb3(),{language}=useLanguage(),en=language==='en',text=(vi:string,eng:string)=>en?eng:vi;
- const [amount,setAmount]=useState(''),[tokenIn,setTokenIn]=useState<ArcWalletToken>('USDC'),[tokenOut,setTokenOut]=useState<ArcWalletToken>('EURC'),[slippage,setSlippage]=useState(100);
+ const [amount,setAmount]=useState(''),[tokenIn,setTokenIn]=useState<ArcWalletToken>(initialPair?.[0]??'USDC'),[tokenOut,setTokenOut]=useState<ArcWalletToken>(initialPair?.[1]??'EURC'),[slippage,setSlippage]=useState(100);
  const [preview,setPreview]=useState<{key:string;record:WalletOperation;persisted:boolean}|null>(null),[executionBusy,setExecutionBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0),[now,setNow]=useState(Date.now()),[visible,setVisible]=useState(!document.hidden);
  const epoch=getSessionEpoch(),key=JSON.stringify([token,user?.id,account,walletMode,epoch,amount,tokenIn,tokenOut,slippage]),current=useRef(key);current.current=key;
  let valid=false;try{valid=parseWalletAmount(amount,tokenIn)>0n&&tokenIn!==tokenOut;}catch{/* Wait for a complete, valid amount. */}

@@ -5,7 +5,7 @@ import {BridgeServerClient,readServerBridgeRecord,type ServerBridgeRecord} from 
 import type {Eip1193Provider} from '../context/ExternalWalletContext';
 
 const rpc:Record<BridgeSource,string>={
- Base_Sepolia:'https://sepolia.base.org',Ethereum_Sepolia:'https://ethereum-sepolia-rpc.publicnode.com',Arbitrum_Sepolia:'https://sepolia-rollup.arbitrum.io/rpc'
+ Arc_Testnet:'https://rpc.testnet.arc.network',Base_Sepolia:'https://sepolia.base.org',Ethereum_Sepolia:'https://ethereum-sepolia-rpc.publicnode.com',Arbitrum_Sepolia:'https://sepolia-rollup.arbitrum.io/rpc'
 };
 const abi=new ethers.Interface([
  'function approve(address,uint256)',
@@ -22,7 +22,7 @@ export function validateForwardPlan(r:ServerBridgeRecord,value:unknown):Plan {
  const cost=BigInt(tx.gas)*BigInt(tx.gasPrice);
  if(cost<=0n||cost>10n**16n||!Number.isSafeInteger(Number(tx.nonce)))return reject();
  const approve=p.kind==='approve',expected=approve?abi.encodeFunctionData('approve',[CCTP_TOKEN_MESSENGER,s.amountBaseUnits]):
-  abi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,26,ethers.zeroPadValue(s.recipient,32),route.usdc,ethers.ZeroHash,s.forward.fee,2000,hook]);
+  abi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,({Ethereum_Sepolia:0,Base_Sepolia:6,Arbitrum_Sepolia:3,Arc_Testnet:26})[s.forward.destination??'Arc_Testnet'],ethers.zeroPadValue(s.forward.destination?s.sender:s.recipient,32),route.usdc,ethers.ZeroHash,s.forward.fee,2000,hook]);
  if(tx.data!==expected||tx.to!==(approve?route.usdc:CCTP_TOKEN_MESSENGER).toLowerCase())return reject();
  return p;
 }

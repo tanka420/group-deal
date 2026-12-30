@@ -9,8 +9,9 @@ export const CCTP_TOKEN_MESSENGER = '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'
 export const CCTP_MESSAGE_TRANSMITTER = '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275';
 export const CIRCLE_BRIDGE_CONTRACT = '0xC5567a5E3370d4DBfB0540025078e283e36A363d';
 export const ARC_USDC = '0x3600000000000000000000000000000000000000';
-const domains: Record<BridgeSource, number> = { Ethereum_Sepolia: 0, Base_Sepolia: 6, Arbitrum_Sepolia: 3 };
+const domains: Record<BridgeSource, number> = { Arc_Testnet: 26, Ethereum_Sepolia: 0, Base_Sepolia: 6, Arbitrum_Sepolia: 3 };
 const sourceRpc: Record<BridgeSource, readonly string[]> = {
+  Arc_Testnet: ARC_RPC_ENDPOINTS,
   Ethereum_Sepolia: ['https://ethereum-sepolia-rpc.publicnode.com'],
   Base_Sepolia: ['https://sepolia.base.org'],
   Arbitrum_Sepolia: ['https://sepolia-rollup.arbitrum.io/rpc'],
@@ -44,13 +45,14 @@ export function validateBridgeOperation(input: unknown): BridgeOperation {
     !ethers.isAddress(op.sender) || !ethers.isAddress(op.recipient) || parseUsdc(op.amount) > ethers.MaxUint256) fail('BRIDGE_RECORD_INVALID');
   return { source: op.source, amount: op.amount, sender: ethers.getAddress(op.sender), recipient: ethers.getAddress(op.recipient) };
 }
-export function bridgeExplorer(kind: BridgeKind, source: BridgeSource, hash: unknown): string | undefined {
-  return isTxHash(hash) ? explorers[kind === 'mint' ? 'Arc_Testnet' : source] + hash : undefined;
+export function bridgeExplorer(kind: BridgeKind, source: BridgeSource, hash: unknown,destination:BridgeSource='Arc_Testnet'): string | undefined {
+  return isTxHash(hash) ? explorers[kind === 'mint' ? destination : source] + hash : undefined;
 }
 
 /** Installed SDK chain definitions are checked against the approved testnet route.
  * Never hydrate RPC URLs, contract addresses or SDK config from browser storage. */
-export function canonicalBridgeRoute(kit: Pick<AppKit, 'getSupportedChains'>, op: BridgeOperation) {
+export function canonicalBridgeRoute(kit: Pick<AppKit, 'getSupportedChains'>, op: BridgeOperation,destination:BridgeSource='Arc_Testnet') {
+  if(op.source===destination)fail('BRIDGE_ROUTE_INVALID');
   const chains = kit.getSupportedChains('bridge');
   function chain(name: string, id: number, usdc: string, domain: number, rpcEndpoints: readonly string[]): ChainDefinition {
     const value = chains.find(c => String(c.chain) === name);
@@ -63,7 +65,7 @@ export function canonicalBridgeRoute(kit: Pick<AppKit, 'getSupportedChains'>, op
   }
   return {
     source: chain(op.source, bridgeSources[op.source].chainId, bridgeSources[op.source].usdc, domains[op.source], sourceRpc[op.source]),
-    destination: chain('Arc_Testnet', ARC_CHAIN_ID, ARC_USDC, 26, ARC_RPC_ENDPOINTS),
+    destination: chain(destination,bridgeSources[destination].chainId,bridgeSources[destination].usdc,domains[destination],sourceRpc[destination]),
   };
 }
 

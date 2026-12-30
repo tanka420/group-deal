@@ -100,7 +100,7 @@ export class CircleWalletService {
     // Circle's user-controlled signTransaction requires an EVM-TESTNET EOA.
     // The signed chain ID and the faucet network select the actual source.
     const blockchain='EVM-TESTNET' as const;
-    const faucetNetwork=({Base_Sepolia:'BASE-SEPOLIA',Ethereum_Sepolia:'ETH-SEPOLIA',Arbitrum_Sepolia:'ARB-SEPOLIA'} as const)[source];
+    const faucetNetwork=({Base_Sepolia:'BASE-SEPOLIA',Ethereum_Sepolia:'ETH-SEPOLIA',Arbitrum_Sepolia:'ARB-SEPOLIA',Arc_Testnet:'ARC-TESTNET'} as const)[source];
     const deny=():never=>{throw new CircleAuthError('BRIDGE_CIRCLE_WALLET_UNAVAILABLE',403)};
     if(!faucetNetwork||proof.record.realm==='ADMIN'||config.arcChainId!==5042002||proof.account.activeWallet?.toLowerCase()!==recipient)return deny();
     const initial=await this.authenticatedWalletAuthority(userId,userToken,proof);
@@ -133,7 +133,7 @@ export class CircleWalletService {
     return {
       addresses:wallets.map(w=>w.address),
       async fund(address:string,native:boolean){
-        if(!wallets.some(w=>w.address===address))return deny();
+        if((source==='Arc_Testnet'&&native)||!wallets.some(w=>w.address===address))return deny();
         check();
         await api.requestTestnetTokens({address:ethers.getAddress(address),blockchain:faucetNetwork,native,usdc:!native,eurc:false});
         check();
@@ -152,7 +152,7 @@ export class CircleWalletService {
         const transaction=JSON.stringify({chainId,nonce:Number(tx.nonce),to:call.to,data:call.data,value:'0',gas:BigInt(tx.gas).toString(),
           maxFeePerGas:cap.toString(),maxPriorityFeePerGas:(cap<1000000000n?cap:1000000000n).toString()});
         return challenge((await api.signTransaction({userToken,walletId:owned(r,retryApproval),transaction,
-          memo:'GroupDeal Testnet '+w.kind+' '+ethers.formatUnits(r.scope.amountBaseUnits,6)+' USDC to Arc',xRequestId:crypto.randomUUID()})).data?.challengeId);
+          memo:'GroupDeal Testnet '+w.kind+' '+ethers.formatUnits(r.scope.amountBaseUnits,6)+' USDC to '+(r.scope.forward?.destination??'Arc_Testnet'),xRequestId:crypto.randomUUID()})).data?.challengeId);
       }
     };
   }

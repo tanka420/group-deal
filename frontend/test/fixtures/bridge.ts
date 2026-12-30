@@ -6,7 +6,7 @@ const num=(value:number|bigint,bytes:number)=>ethers.toBeHex(value,bytes).slice(
 const addr=(value:string)=>ethers.zeroPadValue(value,32).slice(2);
 export const hashes={approve:'0x'+'1'.repeat(64),burn:'0x'+'2'.repeat(64),mint:'0x'+'3'.repeat(64)};
 export function cctpMessage(op:BridgeOperation=operation,attested=false){
- const domain={Ethereum_Sepolia:0,Base_Sepolia:6,Arbitrum_Sepolia:3}[op.source];
+ const domain={Arc_Testnet:26,Ethereum_Sepolia:0,Base_Sepolia:6,Arbitrum_Sepolia:3}[op.source];
  return '0x'+num(1,4)+num(domain,4)+num(26,4)+(attested?'7'.repeat(64):'0'.repeat(64))+addr(CCTP_TOKEN_MESSENGER)+addr(CCTP_TOKEN_MESSENGER)+'0'.repeat(64)+num(2000,4)+num(attested?2000:0,4)+num(1,4)+addr(bridgeSources[op.source].usdc)+addr(op.recipient)+num(ethers.parseUnits(op.amount,6),32)+addr(CIRCLE_BRIDGE_CONTRACT)+num(0,32)+num(0,32)+num(0,32);
 }
 export function bridgeFixture(op:BridgeOperation=operation){
