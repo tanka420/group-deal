@@ -1,11 +1,12 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { nodePolyfills } from "vite-plugin-node-polyfills";
 import {circleBrowserJwt} from "./build/circleBrowserJwt.ts";
 import { bundleInventory } from "./build/bundleInventory.ts";
 
 export default defineConfig({
-  plugins: [circleBrowserJwt(), react(), nodePolyfills(), bundleInventory()],
+  plugins: [circleBrowserJwt(), react(), bundleInventory()],
+  resolve: { alias: { buffer: "buffer/" } },
+  define: { global: "globalThis" },
   // Discover lazy wallet dependencies at server startup, so the first wallet
   // action does not force Vite to reload the page and discard pending state.
   optimizeDeps:{include:["@reown/appkit","@reown/appkit/networks","@reown/appkit-adapter-ethers","viem/op-stack","viem/chains"]},

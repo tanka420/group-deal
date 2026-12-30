@@ -25,7 +25,7 @@ const messages={
 export class TransactionVerificationError extends Error{constructor(public code:keyof typeof messages,public status:number){super(messages[code]);}}
 const uint=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),hash=z.string().regex(/^0x[0-9a-fA-F]{64}$/),address=z.string().refine(ethers.isAddress),id=z.string().min(1).max(1024);
 const scalar=z.union([z.string().max(4096),z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),z.bigint(),z.boolean()]);
-const intentSchema=z.object({intentId:id,expectedTo:address,expectedSender:address.optional(),expectedFunction:z.string().min(1).max(80).optional(),expectedCalldata:z.string().max(1048576).refine(v=>ethers.isHexString(v,true)).optional(),expectedEvent:z.string().min(1).max(80),expectedEventArgs:z.record(scalar).optional()}).strict();
+const intentSchema=z.object({intentId:id,expectedTo:address,expectedSender:address.optional(),expectedFunction:z.string().min(1).max(80).optional(),expectedCalldata:z.string().max(1048576).refine(v=>ethers.isHexString(v,true)).optional(),expectedEvent:z.string().min(1).max(80),expectedEventArgs:z.record(z.string(),scalar).optional()}).strict();
 const iface=new ethers.Interface(HUB_ABI);
 export function receiptIntent(value:unknown){
  const parsed=intentSchema.safeParse(value);if(!parsed.success)throw new TransactionVerificationError('VERIFIER_INTENT_INVALID',400);const i=parsed.data;
