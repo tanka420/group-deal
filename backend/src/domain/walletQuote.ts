@@ -19,11 +19,21 @@ export const walletSwapAdapter=new ethers.Interface(['function execute(((address
 export function readWalletIntent(input:unknown){try{const value=walletIntentSchema.parse(input);parseWalletAmount(value.amount,value.kind==='SEND'?'USDC':value.tokenIn);if(value.kind==='SWAP'&&value.tokenIn===value.tokenOut)throw Error();return value;}catch{throw new WalletFlowError('WALLET_INTENT_INVALID',400);}}
 export function walletSendCall(intent:Extract<WalletIntent,{kind:'SEND'}>,principal:string):WalletCall{const actor=address.parse(principal);if(intent.recipient===actor)throw new WalletFlowError('WALLET_RECIPIENT_IS_SENDER',400);return{kind:'SEND',to:ARC_WALLET_TOKENS.USDC.address,data:walletErc20.encodeFunctionData('transfer',[intent.recipient,parseWalletAmount(intent.amount,'USDC')]),value:'0'};}
 export function swapServiceRequest(intent:Extract<WalletIntent,{kind:'SWAP'}>,principal:string){return{tokenInAddress:arcWalletToken(intent.tokenIn).address,tokenInChain:ARC_WALLET_CHAIN,tokenOutAddress:arcWalletToken(intent.tokenOut).address,tokenOutChain:ARC_WALLET_CHAIN,fromAddress:address.parse(principal),toAddress:address.parse(principal),amount:parseWalletAmount(intent.amount,intent.tokenIn).toString(),slippageBps:intent.slippageBps};}
+export const dexPools=[
+ ['USDC','EURC','0xb3685d16aaa06361ed28377b1319136650fa9a13'],
+ ['USDC','cirBTC','0x3a393047298ab65a7425119750b6d1deb9618ed0'],
+ ['EURC','cirBTC','0x8710a0128e51e4302cfb343df904b4a88d482552'],
+] as const;
+export function dexPoolIndex(a:ArcWalletToken,b:ArcWalletToken){
+ const index=dexPools.findIndex(([x,y])=>a===x&&b===y||a===y&&b===x);
+ if(index<0)throw new WalletFlowError('WALLET_SWAP_QUOTE_INVALID');
+ return index;
+}
 const instruction=z.object({target:address,data:bytes,value:encodedUint,tokenIn:address,amountToApprove:uint,tokenOut:tokenAddress,minTokenOut:uint}).strict();
 const execution=z.object({instructions:z.array(instruction).min(1).max(12),tokens:z.array(z.object({token:address,beneficiary:address}).strict()).min(1).max(6),execId:encodedUint,deadline:encodedUint,metadata:bytes.max(4098)}).strict();
 const fee=z.object({token:z.string().max(64),amount:uint,decimals:z.number().int().min(0).max(18).optional(),symbol:z.string().max(16).optional(),basis:z.enum(['inputAmount','estimatedAmount']).optional()});
 const serviceResponse=z.object({tokenInAddress:address,tokenInChain:z.literal(ARC_WALLET_CHAIN),tokenOutAddress:address,tokenOutChain:z.literal(ARC_WALLET_CHAIN),fromAddress:address,toAddress:address,amount:uint,stopLimit:uint,estimatedAmount:uint,fees:z.object({swap:z.array(fee).max(12).optional(),provider:z.array(fee).max(12).optional(),developer:z.array(fee).max(12).optional()}).strict().optional(),config:z.unknown().optional(),correlationId:z.unknown().optional(),transaction:z.object({signature:bytes.refine(v=>/^0x[\da-fA-F]{128}(?:[\da-fA-F]{2})?$/.test(v)),executionParams:execution,gasLimit:z.string().regex(/^(?:0x[\da-fA-F]+|[0-9]+)$/).optional()}).strict()});
-export type WalletSwapQuote={chainId:5042002;principal:string;tokenIn:ArcWalletToken;tokenOut:ArcWalletToken;amount:string;estimatedOut:string;minimumOut:string;slippageBps:number;requestedAt:number;expiresAt:number;deadline:number;gasFloor:string;fees:{kind:'swap'|'provider';token:ArcWalletToken;amount:string}[];approval:WalletCall;swap:WalletCall};
+export type WalletSwapQuote={chainId:5042002;principal:string;tokenIn:ArcWalletToken;tokenOut:ArcWalletToken;amount:string;estimatedOut:string;minimumOut:string;slippageBps:number;requestedAt:number;expiresAt:number;deadline:number;gasFloor:string;dexPath?:ArcWalletToken[];fees:{kind:'swap'|'provider';token:ArcWalletToken;amount:string}[];approval:WalletCall;swap:WalletCall};
 /** Parse only a server-fetched service response; the client cannot supply signed route data. */
 export function parseWalletSwapQuote(input:unknown,intent:Extract<WalletIntent,{kind:'SWAP'}>,principal:string,now=Date.now()):WalletSwapQuote{
  try{

@@ -3,7 +3,7 @@ import {ethers} from 'ethers';
 import {serverBridgeMessage,type ServerBridgeRecord} from '../src/services/bridgeServer';
 import {CCTP_TOKEN_MESSENGER} from '../src/services/bridgeRecovery';
 import {bridgeSources} from '../src/services/paymentSafety';
-import {ARC_WALLET_TOKENS,ARC_SWAP_ADAPTER} from '../../shared/arcWallet.mjs';
+import {ARC_WALLET_TOKENS,ARC_SWAP_ADAPTER,ARC_DEX_ROUTER,ARC_DEX_SWAP_ABI,arcDexMinimum} from '../../shared/arcWallet.mjs';
 const principal='0x1111111111111111111111111111111111111111',recipient='0x2222222222222222222222222222222222222222',erc20=new ethers.Interface(['function transfer(address,uint256)','function approve(address,uint256)']);
 for (const language of ['vi','en'] as const) test('wallet guides an empty Arc wallet to the faucet and falls back to Circle '+language, async ({page},info)=>{
  const state=await fixture(page,false,false,true,language);
@@ -120,7 +120,7 @@ for(const lang of ['vi','en'] as const) test('forwarded email bridge shows sourc
  expect(state.providerCalls).toEqual([]);expect(state.signs).toBe(1);expect(state.errors).toEqual([]);
 });
 async function fixture(page:Page,circle:boolean|'reauth'=false,missingEmail=false,startSignedIn=true,language:'en'|'vi'='en'){
- const state={records:[] as any[],started:new Set<string>(),starts:0,nonce:0,allowance:false,quotes:0,readies:0,signs:0,providerCalls:[] as any[],writes:[] as string[],errors:[] as string[],reject:false,pendingReceipts:0,pendingCircleHashes:0,otpRequests:0,reauthRequests:0,foreignReauth:false,readFailureCode:'',failDeviceOnce:false,quoteTtl:60000,quoteDelay:0,feePerGas:'1000000000',output:'1000000',unavailable:false,otpWindowMode:'normal' as 'normal'|'blank'|'ready'};
+ const state={records:[] as any[],started:new Set<string>(),starts:0,nonce:0,allowance:false,quotes:0,readies:0,signs:0,providerCalls:[] as any[],writes:[] as string[],errors:[] as string[],reject:false,pendingReceipts:0,pendingCircleHashes:0,otpRequests:0,reauthRequests:0,foreignReauth:false,readFailureCode:'',failDeviceOnce:false,quoteTtl:60000,quoteDelay:0,feePerGas:'1000000000',output:'1000000',unavailable:false,dex:false,wrongDexRecipient:false,otpWindowMode:'normal' as 'normal'|'blank'|'ready'};
  await page.addInitScript(({principal,circle,startSignedIn,language})=>{if(location.hostname!=='127.0.0.1')return;if(startSignedIn)localStorage.setItem('groupdeal_token','wallet-ui-fixture');localStorage.setItem('groupdeal_lang',language);(window as any).fixtureWalletPrincipal=principal;(window as any).fixtureWalletCircle=circle;},{principal,circle,startSignedIn,language});
  await page.exposeFunction('fixtureCircleExecute',async(_id:string)=>{state.signs++;if(state.reject)throw Error('User rejected');});
  await page.exposeFunction('fixtureWalletProvider',async(request:any)=>{if(request.method==='eth_chainId')return '0x4cef52';if(request.method==='eth_accounts')return[principal];if(request.method==='eth_sendTransaction'){state.signs++;state.providerCalls.push(request.params[0]);if(state.reject)throw Error('User rejected');return '0x'+String(state.signs).padStart(64,'0');}throw Error('Unexpected fixture wallet method');});
@@ -143,6 +143,13 @@ async function fixture(page:Page,circle:boolean|'reauth'=false,missingEmail=fals
   if(p==='/api/wallet/flows/quote'||p==='/api/wallet/flows/preview'){state.quotes++;if(state.unavailable)return route.fulfill({status:409,json:{code:'WALLET_SWAP_ROUTE_UNAVAILABLE'}});const {intent}=req.postDataJSON(),now=Date.now(),amount=ethers.parseUnits(intent.amount,intent.kind==='SEND'?6:ARC_WALLET_TOKENS[intent.tokenIn as keyof typeof ARC_WALLET_TOKENS].decimals).toString();let calls:any[],quote:any;
    if(intent.kind==='SEND'){calls=[{kind:'SEND',to:ARC_WALLET_TOKENS.USDC.address,data:erc20.encodeFunctionData('transfer',[intent.recipient,amount]),value:'0'}];quote={tokenIn:'USDC',tokenOut:'USDC',recipient:intent.recipient,minimumOut:amount,estimatedOut:amount,slippageBps:0,fees:[]};}
    else{const deadline=Math.floor(now/1000)+600,params={execId:'123',deadline,metadata:'0x',tokens:[{token:ARC_WALLET_TOKENS[intent.tokenOut as keyof typeof ARC_WALLET_TOKENS].address,beneficiary:principal}],instructions:[{target:recipient,data:'0x12345678',value:0,tokenIn:ARC_WALLET_TOKENS[intent.tokenIn as keyof typeof ARC_WALLET_TOKENS].address,amountToApprove:amount,tokenOut:ARC_WALLET_TOKENS[intent.tokenOut as keyof typeof ARC_WALLET_TOKENS].address,minTokenOut:'990000'}]},adapter=new ethers.Interface(['function execute(((address target,bytes data,uint256 value,address tokenIn,uint256 amountToApprove,address tokenOut,uint256 minTokenOut)[] instructions,(address token,address beneficiary)[] tokens,uint256 execId,uint256 deadline,bytes metadata) params,(uint8 permitType,address token,uint256 amount,bytes permitCalldata)[] tokenInputs,bytes signature) payable']);calls=[{kind:'APPROVE',to:ARC_WALLET_TOKENS[intent.tokenIn as keyof typeof ARC_WALLET_TOKENS].address,data:erc20.encodeFunctionData('approve',[ARC_SWAP_ADAPTER,amount]),value:'0'},{kind:'SWAP',to:ARC_SWAP_ADAPTER,data:adapter.encodeFunctionData('execute',[params,[{permitType:0,token:ARC_WALLET_TOKENS[intent.tokenIn as keyof typeof ARC_WALLET_TOKENS].address,amount,permitCalldata:'0x'}],'0x'+'ab'.repeat(65)]),value:'0'}];quote={tokenIn:intent.tokenIn,tokenOut:intent.tokenOut,recipient:principal,minimumOut:'990000',estimatedOut:state.output,slippageBps:intent.slippageBps,fees:[{kind:'provider',token:'USDC',amount:'200'}],providerDeadline:deadline};}
+   if(intent.kind==='SWAP'&&state.dex){
+    const deadline=Math.floor(now/1000)+300,minimumOut=String(arcDexMinimum(BigInt(state.output),intent.slippageBps));
+    const router=new ethers.Interface([ARC_DEX_SWAP_ABI]),path=[ARC_WALLET_TOKENS.USDC.address,ARC_WALLET_TOKENS.EURC.address];
+    calls=[{kind:'APPROVE',to:path[0],data:erc20.encodeFunctionData('approve',[ARC_DEX_ROUTER,amount]),value:'0'},
+     {kind:'SWAP',to:ARC_DEX_ROUTER,data:router.encodeFunctionData('swapExactTokensForTokens',[amount,minimumOut,path,state.wrongDexRecipient?recipient:principal,deadline]),value:'0'}];
+    Object.assign(quote,{dexPath:['USDC','EURC'],minimumOut,providerDeadline:deadline,fees:[]});
+   }
    if(intent.kind==='SWAP'&&state.allowance)calls=calls.filter(c=>c.kind==='SWAP');
    const id='wop_'+String(state.quotes).padStart(64,'0'),record={id,accountId:'wallet-ui',principal,chainId:5042002,intent,createdAt:now,updatedAt:now,revision:0,quote:{...quote,principal,chainId:5042002,kind:intent.kind,amount,requestedAt:now,expiresAt:now+state.quoteTtl,calls:calls.map(c=>({...c,fee:{gasLimit:'60000',maxFeePerGas:state.feePerGas,maxNetworkFee:(60000n*BigInt(state.feePerGas)).toString()}}))},steps:calls.map((_,index)=>({id:'wrt_'+String(state.quotes*10+index).padStart(64,'0'),index,state:'PLANNED'}))};state.records.unshift(record);if(state.quoteDelay)await new Promise(resolve=>setTimeout(resolve,state.quoteDelay));return route.fulfill({json:record});
   }
@@ -317,6 +324,29 @@ test('swap popup ignores stale quotes and stops when closed or invalid',async({p
  await d.getByLabel('You swap',{exact:true}).fill('3');await page.keyboard.press('Escape');await page.waitForTimeout(900);expect(f.quotes).toBe(2);expect(f.readies).toBe(0);expect(f.signs).toBe(0);expect(f.errors).toEqual([]);
 });
 
+for(const circle of [true,false])test('DEX swap reviews the ArcSwap path and exact approval '+(circle?'email':'external'),async({page})=>{
+ await page.setViewportSize({width:375,height:850});
+ const f=await fixture(page,circle);f.dex=true;
+ await page.getByRole('button',{name:'Swap',exact:true}).click();
+ const d=page.getByRole('dialog',{name:'Swap tokens',exact:true});
+ await d.getByLabel('You swap',{exact:true}).fill('1');
+ await expect(d.getByText('ArcSwap V2 · USDC → EURC')).toBeVisible();
+ await expect(d.locator('a[href$="'+ARC_DEX_ROUTER+'"]')).toBeVisible();
+ expect(f.signs).toBe(0);
+ await d.getByRole('button',{name:'Approve exact amount',exact:true}).click();
+ await d.getByRole('button',{name:'Swap tokens',exact:true}).click();
+ await expect(d.getByRole('heading',{name:'Swap complete',exact:true})).toBeVisible();
+ expect(f.errors).toEqual([]);
+});
+test('DEX swap rejects a changed beneficiary before approval',async({page})=>{
+ const f=await fixture(page);f.dex=true;f.wrongDexRecipient=true;
+ await page.getByRole('button',{name:'Swap',exact:true}).click();
+ const d=page.getByRole('dialog',{name:'Swap tokens',exact:true});
+ await d.getByLabel('You swap',{exact:true}).fill('1');
+ await expect(d.getByRole('alert')).toBeVisible();
+ await expect(d.getByRole('button',{name:'Approve exact amount',exact:true})).toHaveCount(0);
+ expect(f.starts).toBe(0);expect(f.signs).toBe(0);
+});
 test('swap quote failure needs an explicit retry and cannot sign stale output',async({page})=>{
  const f=await fixture(page);f.unavailable=true;await page.getByRole('button',{name:'Swap',exact:true}).click();const d=page.getByRole('dialog',{name:'Swap tokens',exact:true});await d.getByLabel('You swap',{exact:true}).fill('1');await expect(d.getByRole('alert')).toContainText('No route is available from Circle on Arc Testnet');await expect(d.getByRole('button',{name:'Swap tokens',exact:true})).toBeDisabled();await page.waitForTimeout(1200);expect(f.quotes).toBe(1);f.unavailable=false;await d.getByRole('button',{name:'Retry quote',exact:true}).click();await expect(d.getByRole('button',{name:'Approve exact amount',exact:true})).toBeEnabled();expect(f.quotes).toBe(2);expect(f.readies).toBe(0);expect(f.signs).toBe(0);expect(f.errors).toEqual([]);
 });

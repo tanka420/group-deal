@@ -1,8 +1,8 @@
 import {ethers} from 'ethers';
-import {WalletFlowError,walletErc20} from './walletQuote';
+import {WalletFlowError,walletErc20,dexPools,dexPoolIndex} from './walletQuote';
 import type {WalletFlowRecord} from './walletFlow';
 import type {ServerBridgeRead} from './bridgeReceipt';
-import {ARC_SWAP_ADAPTER,arcWalletToken} from '../../../shared/arcWallet.mjs';
+import {ARC_DEX_ROUTER,ARC_SWAP_ADAPTER,arcWalletToken} from '../../../shared/arcWallet.mjs';
 
 const same=(a:unknown,b:string)=>typeof a==='string'&&a.toLowerCase()===b.toLowerCase();
 const fail=(code='WALLET_RECEIPT_INVALID'):never=>{throw new WalletFlowError(code);};
@@ -30,8 +30,16 @@ export async function verifyWalletReceipt(record:WalletFlowRecord,index:number,r
  if(uint(r.status)===1n){
   const events=r.logs.flatMap((log:any)=>{try{const e=walletErc20.parseLog(log);return e?[{address:log.address.toLowerCase(),e}]:[];}catch{return[];}}),input=arcWalletToken(record.quote.tokenIn).address,output=arcWalletToken(record.quote.tokenOut).address,amount=BigInt(record.quote.amount);
   const transfers=(token:string,from:string,to:string)=>events.filter((v:any)=>v.address===token&&v.e.name==='Transfer'&&same(v.e.args.from,from)&&same(v.e.args.to,to));
-  if(call.kind==='APPROVE'){const matches=events.filter((v:any)=>v.address===input&&v.e.name==='Approval'&&same(v.e.args.owner,record.principal)&&same(v.e.args.spender,ARC_SWAP_ADAPTER));if(matches.length!==1||matches[0].e.args.value!==amount)return fail('WALLET_APPROVAL_NOT_CONFIRMED');}
+  const path=record.quote.dexPath;
+  if(call.kind==='APPROVE'){const matches=events.filter((v:any)=>v.address===input&&v.e.name==='Approval'&&same(v.e.args.owner,record.principal)&&same(v.e.args.spender,path?ARC_DEX_ROUTER:ARC_SWAP_ADAPTER));if(matches.length!==1||matches[0].e.args.value!==amount)return fail('WALLET_APPROVAL_NOT_CONFIRMED');}
   else if(call.kind==='SEND'){const matches=transfers(input,record.principal,record.quote.recipient);if(matches.length!==1||matches[0].e.args.value!==amount)return fail('WALLET_TRANSFER_NOT_CONFIRMED');receivedAmount=amount.toString();}
+  else if(path){
+   const first=dexPools[dexPoolIndex(path[0],path[1])][2],last=dexPools[dexPoolIndex(path.at(-2)!,path.at(-1)!)][2];
+   const spent=transfers(input,record.principal,first),received=transfers(output,last,record.principal);
+   if(call.to!==ARC_DEX_ROUTER||spent.length!==1||spent[0].e.args.value!==amount||received.length!==1||received[0].e.args.value<BigInt(record.quote.minimumOut))return fail('WALLET_SWAP_NOT_CONFIRMED');
+   if(path.length===3&&!transfers(arcWalletToken(path[1]).address,first,last).some((v:any)=>v.e.args.value>0n))return fail('WALLET_SWAP_NOT_CONFIRMED');
+   receivedAmount=received[0].e.args.value.toString();
+  }
   else {const spent=transfers(input,record.principal,ARC_SWAP_ADAPTER).reduce((n:bigint,v:any)=>n+v.e.args.value,0n),received=events.filter((v:any)=>v.address===output&&v.e.name==='Transfer'&&same(v.e.args.to,record.principal)).reduce((n:bigint,v:any)=>n+v.e.args.value,0n);if(spent!==amount||received<BigInt(record.quote.minimumOut))return fail('WALLET_SWAP_NOT_CONFIRMED');receivedAmount=received.toString();}
  }
  const [block,head]=await Promise.all([read<any>('Arc_Testnet','eth_getBlockByNumber',[r.blockNumber,false]),read<any>('Arc_Testnet','eth_getBlockByNumber',['finalized',false])]);

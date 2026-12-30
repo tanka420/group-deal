@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {ethers} from 'ethers';
-import {walletErc20} from '../src/domain/walletQuote';
+import {selectDexRoute,checkDexRouter} from '../src/services/arcDexSwap';
+import {walletErc20,dexPools} from '../src/domain/walletQuote';
 import {assertWalletTransaction,verifyWalletReceipt} from '../src/domain/walletReceipt';
 import type {WalletFlowRecord} from '../src/domain/walletFlow';
 import type {ServerBridgeRead} from '../src/domain/bridgeReceipt';
-import {ARC_WALLET_TOKENS,ARC_SWAP_ADAPTER} from '../../shared/arcWallet.mjs';
+import {ARC_WALLET_TOKENS,ARC_SWAP_ADAPTER,ARC_DEX_ROUTER,arcDexMinimum} from '../../shared/arcWallet.mjs';
 const principal='0x1111111111111111111111111111111111111111',recipient='0x2222222222222222222222222222222222222222',hash='0x'+'ab'.repeat(32),blockHash='0x'+'cd'.repeat(32),headHash='0x'+'ef'.repeat(32);
 function fixture(kind:'APPROVE'|'SWAP'){
  const to=kind==='APPROVE'?ARC_WALLET_TOKENS.USDC.address:ARC_SWAP_ADAPTER,data=kind==='APPROVE'?walletErc20.encodeFunctionData('approve',[ARC_SWAP_ADAPTER,1000000n]):'0x12345678';
@@ -16,6 +17,26 @@ function fixture(kind:'APPROVE'|'SWAP'){
  return{record,tx,receipt,read,event,set finality(v:boolean){finality=v;},set reorg(v:boolean){reorg=v;},set changed(v:boolean){changed=v;}};
 }
 void(async()=>{
+ const reserves=[[1304518659n,952762230n],[69754796n,9100n],[8000000n,8000n]] as const;
+ const direct=selectDexRoute('USDC','EURC',1000000n,[...reserves]);
+ assert.deepEqual(direct.path,['USDC','EURC']);
+ assert.equal(direct.out,727608n);
+ assert.equal(arcDexMinimum(101n,50),101n);
+ assert.deepEqual(selectDexRoute('USDC','cirBTC',1000000n,[...reserves]).path,['USDC','EURC','cirBTC']);
+ assert.throws(()=>selectDexRoute('cirBTC','EURC',1000000n,[...reserves]),/WALLET_DEX_LIQUIDITY_LOW/);
+ await assert.rejects(checkDexRouter({send:async()=>'0x1234'},'0x20'),/WALLET_SWAP_CONTRACT_UNAVAILABLE/);
+ {
+  const f=fixture('SWAP'),first=dexPools[1][2],last=dexPools[2][2];
+  f.record.quote.dexPath=['USDC','cirBTC','EURC'];
+  f.tx.to=f.receipt.to=f.record.quote.calls[0].to=ARC_DEX_ROUTER;
+  f.receipt.logs=[f.event(ARC_WALLET_TOKENS.USDC.address,'Transfer',[principal,first,1000000n],0),
+   f.event(ARC_WALLET_TOKENS.cirBTC.address,'Transfer',[first,last,125n],1),
+   f.event(ARC_WALLET_TOKENS.EURC.address,'Transfer',[last,principal,990000n],2)];
+  assert.equal((await verifyWalletReceipt(f.record,0,f.read)).receivedAmount,'990000');
+  f.receipt.logs.splice(1,1);
+  await assert.rejects(verifyWalletReceipt(f.record,0,f.read),/WALLET_SWAP_NOT_CONFIRMED/);
+ }
+ console.log('PASS ArcSwap direct and routed quotes, thin liquidity, code pin and pair transfers');
  {const f=fixture('SWAP');Object.assign(f.receipt,{gasUsed:'0x5208',effectiveGasPrice:'0xc8'});const p=await verifyWalletReceipt(f.record,0,f.read);assert.equal(p.networkFee,'4200000');assert.equal(p.receivedAmount,'990000');Object.assign(f.receipt,{effectiveGasPrice:'0xc9'});await assert.rejects(verifyWalletReceipt(f.record,0,f.read));}console.log('PASS receipt records actual fee and output; rejects effective price above transaction cap');
 
  for(const kind of ['APPROVE','SWAP'] as const){const f=fixture(kind);assert.equal((await verifyWalletReceipt(f.record,0,f.read)).receiptStatus,1);}console.log('PASS wallet approval and swap finalized token semantics');
