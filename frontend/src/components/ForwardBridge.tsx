@@ -132,6 +132,7 @@ export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,
  const [requote,setRequote]=useState<string>();
  const renew=record&&(record.id===renewRecord||record.id===requote);
  const burn=record?.writes.find(w=>w.kind==='burn');
+ const [bridgeStage,setBridgeStage]=useState<'checking'|'confirmations'|'forwarding'|'unavailable'>('checking');
  const firstInspection=useRef(true);
  const [waiting,wait]=useState(Boolean(prior?.writes.length));
  const finish=async(r:RecordRow)=>{
@@ -168,8 +169,14 @@ export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,
        if(observation.proofs.some(p=>p.proof.reverted))return finish(await api.close(r,'stop-before-burn'));
        wait(false);setNote(text('Đã xác nhận cấp quyền. Kiểm tra phí gửi USDC.','Approval finalized. Review the transfer fee.'));return;
      }
-     wait(true);
-   }catch(e){if(e instanceof BridgeSafetyError&&/PENDING|READ_UNAVAILABLE/.test(e.code)){wait(true);return}throw e}
+     setBridgeStage(observation.state==='BURNED'?'forwarding':'checking');wait(true);
+   }catch(e){
+     if(e instanceof BridgeSafetyError&&/PENDING|READ_UNAVAILABLE|SERVER_UNAVAILABLE|RATE_LIMIT/.test(e.code)){
+       setBridgeStage(e.code.includes('FINALITY_PENDING')?'confirmations':e.code.includes('PENDING')?'checking':'unavailable');
+       wait(true);return;
+     }
+     throw e;
+   }
  };
  useEffect(()=>{
    if(!record||!waiting||busy||error)return;
@@ -252,7 +259,7 @@ export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,
    }
    if(!isTxHash(txHash))throw Error();
    try{localStorage.setItem(senderKey(p.writeId),txHash)}catch{}
-   current();setHash(txHash);wait(true);
+   current();setHash(txHash);setBridgeStage('checking');wait(true);
  };
  const f=record?.scope.forward||quote;
  const canFund=!!balance&&!!sender&&!record;
@@ -318,7 +325,13 @@ export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,
      {btn(text('Xác nhận ví gửi','Verify source wallet'),prove)}</>}
    {record&&<>
     {record.writes.map(w=><div key={w.id}>{w.kind==='approve'?text('Cấp quyền','Approval'):text('Gửi USDC','Send USDC')} · {w.hash?<a href={bridgeExplorer(w.kind,source,w.hash)} target="_blank" rel="noreferrer">{short(w.hash)}</a>:text('Chưa xác nhận','Unconfirmed')}</div>)}
-    {waiting&&<p role="status">{text('Đang kiểm tra giao dịch. Bạn có thể đóng và mở lại Wallet.','Checking the transfer. You can close and reopen Wallet.')}</p>}
+    {waiting&&<div role="status">
+      <p>{bridgeStage==='unavailable'?text('Chưa đọc được trạng thái. Wallet sẽ tự kiểm tra lại.','Status unavailable. Wallet will check again.'):
+        bridgeStage==='confirmations'?text('Đang chờ mạng xác nhận cuối cùng.','Waiting for network finality.'):
+        bridgeStage==='forwarding'?text('Mạng nguồn đã xác nhận. Đang chờ Circle chuyển USDC sang ','Source confirmed. Waiting for Circle to deliver USDC to ')+bridgeSources[destination].label+'.':
+        text('Đang kiểm tra giao dịch.','Checking the transfer.')}</p>
+      {burn&&<p>{text('Đã gửi lệnh bridge. Không gửi lại. Bạn có thể đóng cửa sổ và theo dõi trong Gửi & hoán đổi.','Bridge submitted. Do not send again. Close this dialog and track it in Transfers & swaps.')}</p>}
+    </div>}
     {retry&&!waiting&&!hash&&<p>{text('Chưa có mã giao dịch cấp quyền. Nếu chưa gửi, hãy kiểm tra lại phí để ký cùng lệnh. Bước này chưa chuyển USDC.','No approval hash yet. If you did not submit it, review gas to sign the same approval. This step does not send USDC.')}</p>}
     {pending&&!waiting&&<><label htmlFor="forward-hash">{text('Dán mã giao dịch đã gửi để đối chiếu. Không gửi lại.','Paste the submitted transaction hash to check it. Do not resend.')}</label>
      <input id="forward-hash" value={hash} onChange={e=>{setHash(e.target.value.trim());setUnseen('');setPlan(null);setError('')}}/></>}

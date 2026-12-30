@@ -55,7 +55,7 @@ jobs:
         run: node scripts/run_r567_matrix_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Three engines for isolated UI fixtures
@@ -93,7 +93,7 @@ jobs:
         run: node scripts/run_r7_resource_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Chromium for isolated UI fixtures
@@ -130,7 +130,7 @@ jobs:
         run: node scripts/run_r7_product_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Chromium for isolated UI fixtures
@@ -167,7 +167,7 @@ jobs:
         run: node scripts/run_r7_share_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Chromium for isolated UI fixtures
@@ -204,7 +204,7 @@ jobs:
         run: node scripts/run_r7_profile_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Chromium for isolated UI fixtures
@@ -241,7 +241,7 @@ jobs:
         run: node scripts/run_r7_form_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Chromium for isolated UI fixtures
@@ -275,7 +275,7 @@ jobs:
           package-manager-cache: false
       - name: Locked package manager and tooling dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
       - name: Isolation, redaction, occupied-port and every-action pin guards
         shell: bash
@@ -307,7 +307,7 @@ jobs:
           package-manager-cache: false
       - name: Locked package manager
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           node --version
           npm --version
       - name: Locked workspace dependencies
@@ -354,7 +354,7 @@ jobs:
         run: node scripts/run_current_arc_delta.cjs --check-scope
       - name: Locked package manager and affected workspaces
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Chromium for affected browser fixtures
@@ -389,7 +389,7 @@ jobs:
         run: node scripts/run_ui_foundation_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Fixture browser
@@ -426,7 +426,7 @@ jobs:
         run: node scripts/run_ui_catalog_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Fixture browser
@@ -463,7 +463,7 @@ jobs:
         run: node scripts/run_ui_orders_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Fixture browser
@@ -500,7 +500,7 @@ jobs:
         run: node scripts/run_ui_seller_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Fixture browser
@@ -537,7 +537,7 @@ jobs:
         run: node scripts/run_ui_admin_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Fixture browser
@@ -574,7 +574,7 @@ jobs:
         run: node scripts/run_ui_wallet_checks.cjs --check-scope
       - name: Locked affected dependencies
         run: |
-          npm install --global npm@11.6.2 --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm install --global npm@11.21.3 --no-audit --no-fund --registry=https://registry.npmjs.org
           npm ci --prefix backend --no-audit --no-fund
           npm ci --prefix frontend --no-audit --no-fund
       - name: Fixture browser

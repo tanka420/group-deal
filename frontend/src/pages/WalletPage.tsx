@@ -21,6 +21,7 @@ import {WalletUiError,readWalletOperation,walletRequest,walletError,walletState,
 import '../styles/wallet.css';
 
 import {bridgeExplorer,isTxHash} from '../services/bridgeRecovery';
+import {BridgeServerClient} from '../services/bridgeServer';
 import {bridgeSources,type BridgeSource} from '../services/paymentSafety';
 
 type BridgeActivity={kind:'BRIDGE';id:string;principal:string;createdAt:number;amount:string;source:BridgeSource;destination?:BridgeSource;swapTo?:'EURC'|'cirBTC';
@@ -64,6 +65,34 @@ export function WalletPage({onOpenAuth}:{onOpenAuth:()=>void}){
  };
  useEffect(()=>{setLoading(false);setLoadingMore(false);setBalances(null);setHistory([]);setCursor(null);setReview(null);setReceive(false);setSend(false);setSwap(false);setSendAmount('');setRecipient('');setSendError('');setSendFields({});setReadError('');setBalanceError('');return()=>{generation.current++;};},[token,user?.id,account]);
  useEffect(()=>{if(usable)void load();},[token,user?.id,account,pager.cursor,allWallets]);
+ // Only reconcile a broadcast, automatically forwarded burn. The server
+ // rechecks both receipts on close. No signer or transaction retry is involved.
+ const inFlight=history.find((r):r is BridgeActivity=>'kind' in r&&r.outcome==='TRANSFERRING'&&!!r.burn&&r.principal===account?.toLowerCase());
+ useEffect(()=>{
+  if(!inFlight||!usable||!token||!user||!account||funding)return;
+  const pending=inFlight,current=capture(),controller=new AbortController();
+  const active=()=>current()&&!controller.signal.aborted;
+  const api=new BridgeServerClient(token,user.id,account,()=>{if(!active())throw Error('Session changed')},
+   (url,options)=>fetch(url,{...options,signal:AbortSignal.any([controller.signal,...(options?.signal?[options.signal]:[])])}));
+  let timer:ReturnType<typeof setTimeout>;
+  async function check(){
+   if(!active())return;
+   try{
+    if(document.hidden)return;
+    const record=await api.get(pending.id);
+    if(!record.scope.forward||record.writes.find(w=>w.kind==='burn')?.hash!==pending.burn)return;
+    if(record.phase==='RESERVED'){
+     const result=await api.inspect(record);
+     if(result.state!=='MINTED'&&result.state!=='NO_BURN')return;
+     await api.close(record,'complete');
+    }else if(record.phase!=='CLOSED')return;
+    if(active())await load();
+   }catch{/* Leave the pending row intact on finality delays or RPC outages. */}
+   finally{if(active())timer=setTimeout(check,30000)}
+  }
+  timer=setTimeout(check,750);
+  return()=>{controller.abort();clearTimeout(timer)};
+ },[inFlight,usable,token,user?.id,account,funding]);
  const quote=async()=>{if(locked.current||!user||!token||!account)return;
   const fields:typeof sendFields={};
   if(!recipient)fields.recipient='REQUIRED';else if(!ethers.isAddress(recipient)||recipient.toLowerCase()===ethers.ZeroAddress)fields.recipient='INVALID';else if(recipient.toLowerCase()===account.toLowerCase())fields.recipient='SELF';

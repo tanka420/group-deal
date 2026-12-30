@@ -157,6 +157,47 @@ test('wallet UI fixture reviews a transfer then sends exactly one fixed nonce ca
 test('wallet UI fixture keeps a rejected signature for hash recovery across reload',async({page})=>{const s=await fixture(page);s.reject=true;await page.getByRole('button',{name:'Send',exact:true}).click();await page.getByLabel('Recipient address').fill(recipient);await page.getByLabel('USDC amount',{exact:true}).fill('1');await page.getByRole('button',{name:'Review transfer',exact:true}).click();let d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await d.getByRole('button',{name:'Send USDC',exact:true}).click();await expect(d.getByRole('alert')).toContainText('Result unconfirmed');await d.getByRole('button',{name:'Close',exact:true}).click();await page.reload();await page.getByRole('button',{name:'Transfers & swaps',exact:true}).click();await page.getByRole('button',{name:'View request',exact:true}).click();d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await d.getByLabel('Wallet history hash (if already sent)').fill('0x'+'f'.repeat(64));await d.getByRole('button',{name:'Check result',exact:true}).click();await expect(d.getByRole('alert')).toContainText('does not match');expect(s.signs).toBe(1);expect(s.records[0].steps[0].state).toBe('SIGNING');expect(s.errors).toEqual([]);});
 test('wallet UI fixture approves exact allowance before a separate swap signature',async({page})=>{const f=await fixture(page);await page.getByRole('button',{name:'Swap',exact:true}).click();const d=page.getByRole('dialog',{name:'Swap tokens',exact:true});await d.getByLabel('You swap',{exact:true}).fill('1');await expect(d.getByRole('button',{name:'Approve exact amount',exact:true})).toBeEnabled();await expect(d).toContainText('0.99 EURC');await expect(d.getByRole('link',{name:'Spender '+ARC_SWAP_ADAPTER,exact:true})).toHaveAttribute('href','https://testnet.arcscan.app/address/'+ARC_SWAP_ADAPTER);expect(f.starts).toBe(0);expect(f.started.size).toBe(0);await d.getByRole('button',{name:'Approve exact amount',exact:true}).click();await expect(d.getByRole('button',{name:'Swap tokens',exact:true})).toBeEnabled();expect(f.signs).toBe(1);await page.waitForTimeout(500);expect(f.signs).toBe(1);await expect(page.getByRole('dialog',{name:'Review wallet transaction',exact:true})).toHaveCount(0);await d.getByRole('button',{name:'Swap tokens',exact:true}).click();await expect(d.getByRole('heading',{name:'Swap complete',exact:true})).toBeVisible();expect(f.signs).toBe(2);expect(f.starts).toBe(1);expect(f.providerCalls[0]).toMatchObject({to:ARC_WALLET_TOKENS.USDC.address,data:erc20.encodeFunctionData('approve',[ARC_SWAP_ADAPTER,1000000n]),nonce:'0x0'});expect(f.providerCalls[1]).toMatchObject({to:ARC_SWAP_ADAPTER,nonce:'0x1'});expect(f.errors).toEqual([]);});
 
+for(const delivered of [false,true])test('wallet reconciles only a verified forwarded burn without another signature '+delivered,async({page})=>{
+ const state=await fixture(page,true);
+ const id=crypto.randomUUID(),writeId=crypto.randomUUID(),createdAt=Date.now()-1800000;
+ const burn=ethers.id('burn'),forwarded={hash:ethers.id('mint'),blockHash:ethers.id('destination block')};
+ const record:ServerBridgeRecord={id,version:1,idempotencyKey:id,accountId:'wallet-ui',createdAt,expiresAt:createdAt+300000,
+  scope:{source:'Base_Sepolia',sender:recipient,recipient:principal,amountBaseUnits:'10000000',forward:{mode:'email',fee:'25615'}},
+  origin:new URL(page.url()).origin,nonce:'1'.repeat(64),revision:3,phase:'RESERVED',
+  writes:[{id:writeId,kind:'burn',state:'BROADCAST',chainId:84532,nonce:'1',afterBlock:'200',calldataHash:ethers.id('burn data'),requestHash:ethers.id('plan'),hash:burn}]};
+ record.sourceAuthorization={messageHash:ethers.id(serverBridgeMessage(record)),authorizedAt:createdAt+1000};
+ let checks=0,closes=0;
+ await page.route('**/api/wallet/flows/?**',route=>route.fulfill({json:{operations:[
+  {id,createdAt,kind:'BRIDGE',accountId:'wallet-ui',source:'Base_Sepolia',amount:'10000000',principal,burn,
+   outcome:closes?'MINTED':'TRANSFERRING',mint:closes?forwarded.hash:undefined}],pagination:{nextCursor:null}}}));
+ await page.route('**/api/bridge/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/current'))return route.fulfill({headers:{'X-GroupDeal-Forwarding':'1'},json:{record}});
+  if(path.endsWith('/source-balance'))return route.fulfill({json:{usdc:'10000000',native:'100000000000000000'}});
+  if(path.endsWith('/'+id))return route.fulfill({json:{record,sourceMessage:serverBridgeMessage(record)}});
+  if(path.endsWith('/inspect')){
+   checks++;
+   if(!delivered)return route.fulfill({status:409,json:{code:'BRIDGE_RECEIPT_FINALITY_PENDING'}});
+   return route.fulfill({json:{inspection:{state:'MINTED',recordId:id,recordRevision:3,inspectedAt:Date.now(),forwarded,
+    proofs:[{writeId,proof:{...record.writes[0],caller:recipient,reverted:false,blockNumber:'0xd0',blockHash:ethers.id('source block')}}]}}});
+  }
+  if(path.endsWith('/close')){
+   expect(delivered).toBe(true);expect(route.request().postDataJSON()).toEqual({mode:'complete'});closes++;
+   return route.fulfill({json:{record:{...record,revision:4,phase:'CLOSED',completion:{outcome:'MINTED',basis:'FINALIZED_MINT',forwarded,checkedAt:Date.now(),receipts:[{}]}}}});
+  }
+  throw Error('Unexpected bridge request '+path);
+ });
+ await page.reload();await page.getByRole('button',{name:'Transfers & swaps',exact:true}).click();
+ await expect.poll(()=>checks).toBeGreaterThan(0);
+ const list=page.locator('.wallet-activity-list');
+ if(delivered)await expect(list.getByRole('link',{name:'Receive'})).toHaveAttribute('href','https://explorer.testnet.arc.io/tx/'+forwarded.hash);
+ else {
+  await list.getByRole('button',{name:'View bridge'}).click();
+  await expect(page.getByRole('dialog')).toContainText('Waiting for network finality');
+ }
+ expect(closes).toBe(delivered?1:0);expect(state.signs).toBe(0);expect(state.errors).toEqual([]);
+});
+
 for(const approved of [false,true])test('bridge approval opens from shared transfers history without re-signing on reload '+(approved?'approved':'requested'),async({page})=>{
  const state=await fixture(page,true,false,true,'vi');
  const id=crypto.randomUUID(),writeId=crypto.randomUUID(),createdAt=Date.now()-3600000;
@@ -277,7 +318,7 @@ test('swap popup ignores stale quotes and stops when closed or invalid',async({p
 });
 
 test('swap quote failure needs an explicit retry and cannot sign stale output',async({page})=>{
- const f=await fixture(page);f.unavailable=true;await page.getByRole('button',{name:'Swap',exact:true}).click();const d=page.getByRole('dialog',{name:'Swap tokens',exact:true});await d.getByLabel('You swap',{exact:true}).fill('1');await expect(d.getByRole('alert')).toContainText('No route');await expect(d.getByRole('button',{name:'Swap tokens',exact:true})).toBeDisabled();await page.waitForTimeout(1200);expect(f.quotes).toBe(1);f.unavailable=false;await d.getByRole('button',{name:'Retry quote',exact:true}).click();await expect(d.getByRole('button',{name:'Approve exact amount',exact:true})).toBeEnabled();expect(f.quotes).toBe(2);expect(f.readies).toBe(0);expect(f.signs).toBe(0);expect(f.errors).toEqual([]);
+ const f=await fixture(page);f.unavailable=true;await page.getByRole('button',{name:'Swap',exact:true}).click();const d=page.getByRole('dialog',{name:'Swap tokens',exact:true});await d.getByLabel('You swap',{exact:true}).fill('1');await expect(d.getByRole('alert')).toContainText('No route is available from Circle on Arc Testnet');await expect(d.getByRole('button',{name:'Swap tokens',exact:true})).toBeDisabled();await page.waitForTimeout(1200);expect(f.quotes).toBe(1);f.unavailable=false;await d.getByRole('button',{name:'Retry quote',exact:true}).click();await expect(d.getByRole('button',{name:'Approve exact amount',exact:true})).toBeEnabled();expect(f.quotes).toBe(2);expect(f.readies).toBe(0);expect(f.signs).toBe(0);expect(f.errors).toEqual([]);
 });
 
 test('swap popup changes token direction and respects token precision',async({page})=>{
