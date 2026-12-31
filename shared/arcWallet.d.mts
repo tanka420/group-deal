@@ -1,4 +1,10 @@
 export type EthNetwork='Base_Sepolia'|'Arbitrum_Sepolia'|'Ethereum_Sepolia';
+export type NativeNetwork=Exclude<EthNetwork,'Arbitrum_Sepolia'>;
+export type NativePlan=Pick<EthPlan,'network'|'sender'|'amount'|'minimum'|'expected'|'expires'|'id'|'chainId'|'transaction'>&{
+ kind:'native';input:'ETH';network:NativeNetwork;destination:NativeNetwork;requestId:string;orderId:string;
+};
+export const NATIVE_DEPOSIT:string;
+export function nativeCall(p:Pick<NativePlan,'network'|'destination'|'sender'|'amount'|'orderId'>):{to:string;value:string;data:string};
 export type EthTerms={network:EthNetwork;sender:string;fee:number;input:'ETH'|'USDC';kind:'approve'|'swap';amount:string;minimum:string;expected:string;deadline:number};
 export type EthPlan=EthTerms&{id:string;expires:number;chainId:number;transaction:{from:string;to:string;data:string;value:string;chainId:string;nonce:string;gas:string;gasPrice:string}};
 export const ETH_ROUTES:Readonly<Record<EthNetwork,{readonly router:string;readonly quoter:string;readonly weth:string}>>;

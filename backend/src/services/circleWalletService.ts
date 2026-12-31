@@ -23,7 +23,7 @@ import { ethers } from "ethers";
 import jwt from "jsonwebtoken";
 import { config } from "../config";
 import {bridgeTransferMessage, type BridgeTransferRecord, type BridgeTransferScope} from '../domain/bridgeTransfer';
-import {ETH_ABI,ethSwapCall,type EthPlan} from '../../../shared/arcWallet.mjs';
+import {ETH_ABI,ethSwapCall,nativeCall,type NativePlan,type EthPlan} from '../../../shared/arcWallet.mjs';
 import {forwardCall} from './bridgeForward';
 import {serverBridgeRoutes} from '../domain/bridgeReceipt';
 import { store } from "../db/store";
@@ -143,17 +143,17 @@ export class CircleWalletService {
         if(r.phase!=='CHALLENGE'||Date.now()>=r.expiresAt)return deny();
         return challenge((await api.signMessage({walletId:owned(r),userToken,message:bridgeTransferMessage(r),encodedByHex:false,memo:'GroupDeal Testnet bridge source',xRequestId:crypto.randomUUID()})).data?.challengeId);
       },
-      async signEthSwap(plan:EthPlan){
+      async signEthSwap(plan:EthPlan|NativePlan){
         check();
         const wallet=wallets.find(w=>w.address===plan.sender),tx=plan.transaction;
         if(!wallet||source!==plan.network||plan.expires<=Date.now()||serverBridgeRoutes[source].chainId!==plan.chainId)return deny();
-        const call=ethSwapCall(new ethers.Interface(ETH_ABI),serverBridgeRoutes[source].usdc,plan);
+        const call=plan.kind==='native'?nativeCall(plan):ethSwapCall(new ethers.Interface(ETH_ABI),serverBridgeRoutes[source].usdc,plan);
         const cap=BigInt(tx.gasPrice);
         if(tx.from!==plan.sender||tx.to!==call.to||tx.data!==call.data||tx.value!==call.value||!cap||cap*BigInt(tx.gas)>10n**16n)return deny();
         const transaction=JSON.stringify({chainId:plan.chainId,nonce:Number(tx.nonce),to:call.to,data:call.data,value:BigInt(call.value).toString(),
           gas:BigInt(tx.gas).toString(),maxFeePerGas:cap.toString(),maxPriorityFeePerGas:(cap<1000000000n?cap:1000000000n).toString()});
         return challenge((await api.signTransaction({userToken,walletId:wallet.id,transaction,
-          memo:'GroupDeal Testnet Uniswap '+plan.kind+' '+ethers.formatUnits(plan.amount,plan.input==='ETH'?18:6)+' '+plan.input,xRequestId:crypto.randomUUID()})).data?.challengeId);
+          memo:plan.kind==='native'?'GroupDeal Testnet Relay '+ethers.formatEther(plan.amount)+' ETH to '+plan.destination:'GroupDeal Testnet Uniswap '+plan.kind+' '+ethers.formatUnits(plan.amount,plan.input==='ETH'?18:6)+' '+plan.input,xRequestId:crypto.randomUUID()})).data?.challengeId);
       },
       async sign(r:BridgeTransferRecord,tx:{nonce?:string;gas?:string;gasPrice?:string;data:string;to:string},retryApproval=false){
         const w=r.writes.at(-1);

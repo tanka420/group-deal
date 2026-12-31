@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {ethers} from 'ethers';
 import {bridgeFixture,operation,hashes} from '../../frontend/test/fixtures/bridge';
-import {ETH_ABI,ETH_ROUTES,ethSwapCall} from '../../shared/arcWallet.mjs';
+import {readRelayQuote} from '../src/services/bridgeNative';
+import {nativeCall,ETH_ABI,ETH_ROUTES,ethSwapCall} from '../../shared/arcWallet.mjs';
 import {standardFees,fastFees,forwardCall} from '../src/services/bridgeForward';
 import {serverBridgeRoutes,serverCctp,serverBridgeAbi as abi,forwardingHook,inspectServerBridgeTransfer,verifyServerBridgeReceipt,classifyServerBridgeTransaction,type ServerBridgeRead} from '../src/domain/bridgeReceipt';
 import {newBridgeTransfer,bridgeTransferMessage,authorizeBridgeSource,reserveBridgeTransferWrite,attachBridgeTransferHash,bridgeTransferScope} from '../src/domain/bridgeTransfer';
@@ -10,6 +11,29 @@ import {readServerBridgeRecord,serverBridgeMessage} from '../../frontend/src/ser
 import {validateForwardPlan,signedForward} from '../../frontend/src/services/bridgeForward';
 const log=(address:string,name:string,args:unknown[])=>({address,...abi.encodeEventLog(abi.getEvent(name)!,args),removed:false});
 async function main(){
+ {
+  const signer=ethers.Wallet.createRandom(),sender=signer.address.toLowerCase(),amount='1000000000000000';
+  const p={sender,amount,network:'Base_Sepolia' as const,destination:'Ethereum_Sepolia' as const,input:'ETH' as const};
+  const currency=(chainId:number)=>({currency:{chainId,address:ethers.ZeroAddress,symbol:'ETH',decimals:18},amount});
+  const requestId=ethers.id('request'),orderId=ethers.id('order'),call=nativeCall({...p,orderId});
+  const tx={...call,from:sender,value:amount,chainId:84532};
+  const q={requestId,steps:[{id:'deposit',kind:'transaction',requestId,items:[{status:'incomplete',data:tx}]}],
+   details:{sender,recipient:sender,currencyIn:currency(84532),refundCurrency:currency(84532),
+    currencyOut:{...currency(11155111),amount:'700000000000000',minimumAmount:'693000000000000'},
+    route:{origin:{outputCurrency:currency(84532)},destination:{inputCurrency:currency(11155111)}}}};
+  assert.equal(readRelayQuote(p,q).orderId,orderId);
+  assert.throws(()=>readRelayQuote(p,{...q,details:{...q.details,recipient:ethers.ZeroAddress}}));
+  assert.throws(()=>readRelayQuote(p,{...q,steps:[...q.steps,...q.steps]}));
+  assert.throws(()=>readRelayQuote({...p,destination:'Base_Sepolia'},q));
+  for(const change of [{to:sender},{data:tx.data+'00'},{value:'1'},{chainId:1},{from:ethers.ZeroAddress}]){
+   const row=structuredClone(q);Object.assign(row.steps[0].items[0].data,change);
+   assert.throws(()=>readRelayQuote(p,row));
+  }
+  const raw=await signer.signTransaction({type:2,nonce:0,chainId:84532,gasLimit:50000,maxFeePerGas:100n,maxPriorityFeePerGas:100n,...call});
+  const plan={chainId:84532,transaction:{...call,from:sender,chainId:'0x14a34',nonce:'0x0',gas:'0xc350',gasPrice:'0x64'}};
+  assert.equal(signedForward(raw,plan).hash,ethers.keccak256(raw));
+  assert.throws(()=>signedForward(raw,{...plan,transaction:{...plan.transaction,value:'0x0'}}));
+ }
  const standard={finalityThreshold:2000,minimumFee:0,forwardFee:{med:100000,high:125000}};
  assert.deepEqual(standardFees([standard]),standard.forwardFee);
  for(const rows of [[],[standard,standard],[{...standard,minimumFee:1}],[{...standard,forwardFee:{med:-1,high:12}}]])assert.throws(()=>standardFees(rows));

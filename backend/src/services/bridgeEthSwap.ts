@@ -23,7 +23,7 @@ const hashes={
 };
 const bad=(code='BRIDGE_SWAP_INVALID'):never=>{throw new BridgeTransferError(code)};
 const uint=(x:unknown)=>typeof x==='string'&&/^0x[0-9a-f]{1,64}$/i.test(x)?BigInt(x):bad();
-async function transport(network:EthNetwork){
+export async function transport(network:EthNetwork){
  const {rpc,chainId}=serverBridgeRoutes[network];
  const signal=AbortSignal.timeout(18000);
  let id=0;

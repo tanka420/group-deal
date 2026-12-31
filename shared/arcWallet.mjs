@@ -1,3 +1,13 @@
+// Relay Testnet depository. Accept only depositNative(sender, orderId).
+export const NATIVE_DEPOSIT='0x5feab8db4534f9f7e2669bb260c57a01ad1c12e3';
+export function nativeCall(p){
+ const networks=['Ethereum_Sepolia','Base_Sepolia'];
+ if(!networks.includes(p.network)||!networks.includes(p.destination)||p.network===p.destination||
+    !/^0x[0-9a-f]{40}$/.test(p.sender)||!/^0x[0-9a-f]{64}$/.test(p.orderId)||!BigInt(p.orderId)||
+    !/^[1-9][0-9]{0,35}$/.test(p.amount))throw Error('BRIDGE_NATIVE_INVALID');
+ return {to:NATIVE_DEPOSIT,value:'0x'+BigInt(p.amount).toString(16),data:'0x49290c1c'+p.sender.slice(2).padStart(64,'0')+p.orderId.slice(2)};
+}
+
 // Uniswap v3 SwapRouter02 and QuoterV2 on the three Sepolia networks.
 // Use a deadline-bound multicall, wrap native input and unwrap output directly to the signer.
 export const ETH_ROUTES=Object.freeze({

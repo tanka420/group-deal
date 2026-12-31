@@ -3,7 +3,7 @@ import {ethers} from 'ethers';
 import {serverBridgeMessage,type ServerBridgeRecord} from '../src/services/bridgeServer';
 import {CCTP_TOKEN_MESSENGER} from '../src/services/bridgeRecovery';
 import {bridgeSources} from '../src/services/paymentSafety';
-import {ETH_ABI,ethSwapCall,ARC_WALLET_TOKENS,ARC_SWAP_ADAPTER,ARC_DEX_ROUTER,ARC_DEX_SWAP_ABI,arcDexMinimum} from '../../shared/arcWallet.mjs';
+import {nativeCall,ETH_ABI,ethSwapCall,ARC_WALLET_TOKENS,ARC_SWAP_ADAPTER,ARC_DEX_ROUTER,ARC_DEX_SWAP_ABI,arcDexMinimum} from '../../shared/arcWallet.mjs';
 const principal='0x1111111111111111111111111111111111111111',recipient='0x2222222222222222222222222222222222222222',erc20=new ethers.Interface(['function transfer(address,uint256)','function approve(address,uint256)']);
 for (const language of ['vi','en'] as const) test('wallet guides an empty Arc wallet to the faucet and falls back to Circle '+language, async ({page},info)=>{
  const state=await fixture(page,false,false,true,language);
@@ -44,6 +44,68 @@ for (const language of ['vi','en'] as const) test('wallet guides an empty Arc wa
  expect(state.errors).toEqual([]);
 });
 test('wallet Circle UI fixture signs an existing EOA challenge and verifies the saved record',async({page})=>{const s=await fixture(page,true);await page.getByRole('button',{name:'Send',exact:true}).click();await page.getByLabel('Recipient address').fill(recipient);await page.getByLabel('USDC amount',{exact:true}).fill('1');await page.getByRole('button',{name:'Review transfer',exact:true}).click();const d=page.getByRole('dialog',{name:'Review wallet transaction',exact:true});await d.getByRole('button',{name:'Send USDC',exact:true}).click();await expect(d).toContainText('Transaction completion verified');expect(s.signs).toBe(1);expect(s.providerCalls).toHaveLength(0);expect(s.writes.filter(p=>p.endsWith('/circle/challenge'))).toHaveLength(1);expect(s.errors).toEqual([]);});
+for(const direct of [true,false])test('native ETH bridge prefers Relay and only falls back before signing '+direct,async({page},info)=>{
+ await page.setViewportSize({width:375,height:812});
+ const state=await fixture(page);state.sourceChain='0x14a34';
+ let changed=true,swaps=0,checks=0;
+ await page.route('**/api/bridge/**',async route=>{
+  const req=route.request(),path=new URL(req.url()).pathname,p=req.method()==='POST'?req.postDataJSON():{};
+  if(path.endsWith('/current'))return route.fulfill({headers:{'X-GroupDeal-Forwarding':'1'},json:{record:null}});
+  if(path.endsWith('/source-balance'))return route.fulfill({json:{usdc:'0',native:'100000000000000000'}});
+  if(path.endsWith('/source-native-plan')){
+   expect(p.destination).toBe('Ethereum_Sepolia');expect(p.network).toBe('Base_Sepolia');
+   if(!direct)return route.fulfill({json:{available:false}});
+   const terms={...p,id:crypto.randomUUID(),kind:'native',orderId:ethers.id('order'),requestId:ethers.id('request'),expires:Date.now()+60000,
+    chainId:84532,expected:'700000000000000',minimum:'693000000000000'};
+   const tx={...nativeCall(terms),from:principal,gas:'0x10000',gasPrice:'0x1234',chainId:'0x14a34',nonce:'0x5'};
+   if(changed)tx.value='0x1';
+   return route.fulfill({json:{available:true,plan:{...terms,transaction:tx}}});
+  }
+  if(path.endsWith('/source-native-status')){
+   checks++;expect(p.requestId).toBe(ethers.id('request'));
+   return route.fulfill({json:{state:'delivered',out:ethers.id('fill')}});
+  }
+  if(path.endsWith('/source-swap-plan')){
+   swaps++;const expires=Date.now()+60000,terms={...p,id:crypto.randomUUID(),expires,chainId:84532,kind:'swap',fee:500,deadline:Math.floor(expires/1000)+180,expected:'2000000',minimum:'1980000'};
+   const call=ethSwapCall(new ethers.Interface(ETH_ABI),bridgeSources.Base_Sepolia.usdc,terms);
+   return route.fulfill({json:{...terms,transaction:{...call,from:principal,gas:'0x50000',gasPrice:'0x1234',chainId:'0x14a34',nonce:'0x5'}}});
+  }
+  if(path.endsWith('/source-swap-ready'))return route.fulfill({json:{id:p.id}});
+  if(path.endsWith('/forward-fees'))return route.fulfill({json:{med:100000,high:125000}});
+  if(path.endsWith('/source-swap-price'))return route.fulfill({json:{expected:'40000000000000'}});
+  if(path.endsWith('/source-swap-receipt'))return route.fulfill({json:{state:'swapped',received:'2000000'}});
+  throw Error('Unexpected request '+path);
+ });
+ await page.getByRole('button',{name:'Bridge USDC',exact:true}).click();
+ const d=page.locator('dialog.funding-dialog');
+ await d.getByLabel('Source token').selectOption('ETH');
+ await d.locator('#bridge-destination').selectOption('Ethereum_Sepolia');
+ await d.getByLabel('Destination token').selectOption('ETH');
+ await expect(d.getByLabel('Source token')).toHaveValue('ETH');
+ await d.getByRole('button',{name:'Find ETH route'}).click();
+ if(direct){
+  await expect(d.getByRole('alert')).toBeVisible();expect(state.signs).toBe(0);expect(swaps).toBe(0);
+  changed=false;await d.getByRole('button',{name:'Find ETH route'}).click();
+  await expect(d).toContainText('0.000693 ETH');await expect(d).toContainText('Over 10%');
+  await d.getByText('Native ETH via Relay',{exact:true}).scrollIntoViewIfNeeded();
+  await d.screenshot({path:info.outputPath('relay-mobile.png')});
+  await d.getByRole('button',{name:'Confirm ETH via Relay'}).click();
+  await expect(d.getByRole('button',{name:'Check transfer'})).toBeVisible();
+  await page.reload();await page.getByRole('button',{name:'Transfers & swaps',exact:true}).click();
+  await page.getByRole('button',{name:'Check transfer'}).click();
+  await expect(page.getByText('Relay reports delivery')).toBeVisible();
+  expect(checks).toBe(1);expect(swaps).toBe(0);
+ }else{
+  await expect(d).toContainText('Estimated final amount · 0.00004 ETH');
+  expect(state.signs).toBe(0);await d.getByRole('button',{name:'Confirm swap to USDC'}).click();
+  await d.getByRole('button',{name:'Check swap'}).click();
+  await expect(d.getByLabel('Source token')).toHaveValue('USDC');
+  await expect(d.getByLabel('Destination token')).toHaveValue('ETH');
+  await expect(d.locator('#funding-amount')).toHaveValue('2.0');expect(swaps).toBe(1);
+ }
+ expect(state.signs).toBe(1);expect(state.errors).toEqual([]);
+});
+
 test('bridge ETH quotes, validates the router, waits for the swap and quotes Fast USDC once',async({page},info)=>{
  await page.setViewportSize({width:375,height:812});
  const state=await fixture(page);state.sourceChain='0x14a34';

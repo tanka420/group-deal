@@ -79,6 +79,8 @@ export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,
  useLayoutEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  const status=(code:string)=>{
    if(code==='BRIDGE_FAST_UNAVAILABLE')return text('Tuyến nhanh chưa khả dụng. Chọn tiêu chuẩn hoặc thử lại sau.','Fast transfer unavailable. Select standard or try again later.');
+   if(code==='BRIDGE_NATIVE_INVALID')return text('Không xác minh được tuyến Relay. Đã chặn yêu cầu.','Relay route could not be verified. Request blocked.');
+   if(code==='BRIDGE_DESTINATION_GAS')return text('Tuyến qua USDC cần ETH ở mạng đích để trả gas. Chưa gửi tiền.','The USDC route needs ETH for gas at destination. No funds sent.');
    if(code==='BRIDGE_SWAP_LIQUIDITY')return text('Thanh khoản ETH/USDC không đủ. Thử số lượng nhỏ hơn.','Insufficient ETH/USDC liquidity. Try a smaller amount.');
    if(code==='BRIDGE_SWAP_EXPIRED')return text('Báo giá đổi đã hết hạn. Lấy tỷ giá mới.','Swap quote expired. Review a new rate.');
    if(code==='BRIDGE_SWAP_INVALID')return text('Kiểm tra số lượng, mạng và ví trước khi đổi.','Check the amount, network and wallet before swapping.');
@@ -145,7 +147,9 @@ export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,
  const changeNetwork=(from:boolean,next:BridgeSource)=>{
    const a=from?next:next===source?destination:source;
    const b=from?(next===destination?source:destination):next;
-   setSource(a);setDestination(b);setFast(false);setEthDelivery(null);setInputToken('USDC');setOutputToken('USDC');
+   setSource(a);setDestination(b);setFast(false);setEthDelivery(null);
+   setInputToken(a!=='Arc_Testnet'&&inputToken==='ETH'?'ETH':'USDC');
+   setOutputToken(b!=='Arc_Testnet'&&outputToken==='ETH'?'ETH':'USDC');
    if(a!==source)reset();else{setDelivered(false);setNote('');reload()}
  };
  const pending=record?.writes.find(w=>w.state==='REQUESTED');
@@ -316,16 +320,17 @@ export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,
           {Object.entries(bridgeSources).map(([key,v])=><option key={key} value={key}>{v.label}</option>)}
         </select>
         <select aria-label={from?text('Token gửi','Source token'):text('Token nhận','Destination token')} disabled={disabled} value={asset}
-          onChange={e=>{(from?setInputToken:setOutputToken)(e.target.value as Asset|'ETH');if(e.target.value!=='USDC')(from?setOutputToken:setInputToken)('USDC');setDelivered(false);reload()}}>
+          onChange={e=>{(from?setInputToken:setOutputToken)(e.target.value as Asset|'ETH');if(e.target.value!=='USDC'&&!(e.target.value==='ETH'&&(from?outputToken:inputToken)==='ETH'))(from?setOutputToken:setInputToken)('USDC');setDelivered(false);reload()}}>
           <option>USDC</option>{chain!=='Arc_Testnet'&&<option>ETH</option>}
           {chain==='Arc_Testnet'&&swap&&<><option>EURC</option><option>cirBTC</option></>}
         </select>
       </div>
     })}
    </div>
-   {!arcSource&&<label className="bridge-speed"><input type="checkbox" checked={fast} disabled={disabled} onChange={e=>{setFast(e.target.checked);setQuote(null);setError('')}}/><span>CCTP Fast<small>{text('Có thể thêm phí. Thời gian cấp quyền giữ nguyên.','Extra fees may apply. Approval time is unchanged.')}</small></span></label>}
-   {inputToken==='ETH'&&<p>{text('Đổi ETH sang USDC trên mạng gửi, sau đó duyệt phí bridge. Chừa ETH trả gas.','Swap ETH for USDC on the source, then review the bridge fee. Reserve ETH for gas.')}</p>}
-   {outputToken==='ETH'&&<p>{text('Nhận USDC trước. Để đổi sang ETH, cần ETH trả gas trên mạng đích và ký riêng.','Receive USDC first. Swapping requires destination ETH for gas and separate signatures.')}</p>}
+   {inputToken==='ETH'&&outputToken==='ETH'&&<p>{text('Ưu tiên chuyển ETH trực tiếp qua Relay đến cùng địa chỉ. Nếu không có tuyến, bạn có thể xem phương án qua USDC.','Try native ETH via Relay to the same address first. If unavailable, review a route via USDC.')}</p>}
+   {!arcSource&&!(inputToken==='ETH'&&outputToken==='ETH')&&<label className="bridge-speed"><input type="checkbox" checked={fast} disabled={disabled} onChange={e=>{setFast(e.target.checked);setQuote(null);setError('')}}/><span>CCTP Fast<small>{text('Có thể thêm phí. Thời gian cấp quyền giữ nguyên.','Extra fees may apply. Approval time is unchanged.')}</small></span></label>}
+   {inputToken==='ETH'&&outputToken!=='ETH'&&<p>{text('Đổi ETH sang USDC trên mạng gửi, sau đó duyệt phí bridge. Chừa ETH trả gas.','Swap ETH for USDC on the source, then review the bridge fee. Reserve ETH for gas.')}</p>}
+   {outputToken==='ETH'&&inputToken!=='ETH'&&<p>{text('Nhận USDC trước. Để đổi sang ETH, cần ETH trả gas trên mạng đích và ký riêng.','Receive USDC first. Swapping requires destination ETH for gas and separate signatures.')}</p>}
    {inputToken!=='USDC'&&inputToken!=='ETH'&&<p>{text('Đổi trên Arc trước, sau đó bridge số USDC nhận được.','Swap on Arc first, then bridge the USDC received.')}</p>}
    {outputToken!=='USDC'&&outputToken!=='ETH'&&<p>{text('Nhận USDC trên Arc, sau đó duyệt tỷ giá riêng để đổi sang ','Receive USDC on Arc, then review a separate swap to ')}{outputToken}.</p>}
    {email&&arcSource&&!ethDelivery&&<p>{text('Ví bridge email có địa chỉ riêng. Chuyển USDC trên Arc tới địa chỉ gửi bên dưới trước khi bridge.','The email bridge wallet has its own address. Send Arc USDC to the source address below before bridging.')}</p>}
@@ -350,8 +355,9 @@ export function ForwardBridge({startRoute,swap,renewRecord,recipient,en,initial,
      </>}
    </div>}
    {sender&&!authNeeded&&((inputToken==='ETH'&&!arcSource)||(ethDelivery&&destination!=='Arc_Testnet'))&&
-     <BridgeEthSwap key={[sender,mode,source,destination,fast,ethDelivery?.id].join(':')}
+     <BridgeEthSwap key={[sender,mode,source,destination,outputToken,fast,ethDelivery?.id].join(':')}
        network={(ethDelivery?destination:source) as Exclude<BridgeSource,'Arc_Testnet'>}
+       native={inputToken==='ETH'&&outputToken==='ETH'}
        {...{api,email,sender,recipient,en,busy,prompt,run,current,destination,fast}}
        delivery={ethDelivery?{id:ethDelivery.id,amount:String(BigInt(ethDelivery.scope.amountBaseUnits)-BigInt(ethDelivery.scope.forward!.fee))}:undefined}
        onUSDC={received=>{setAmount(usdc(received));setInputToken('USDC');setNote(text('Đã đổi. Xem phí bridge cho số USDC nhận được.','Swapped. Review bridge fees for the USDC received.'));reload()}}/>}

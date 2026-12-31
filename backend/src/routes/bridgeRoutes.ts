@@ -4,6 +4,8 @@ import {ethers} from 'ethers';
 import {circleWalletInput} from '../domain/circleWalletAuthority';
 import {CircleAuthError} from '../domain/circleAuthentication';
 import {CircleWalletService} from '../services/circleWalletService';
+import {nativeInput,nativeTracking,nativeQuote,nativeStatus,recheckNative} from '../services/bridgeNative';
+import type {NativePlan} from '../../../shared/arcWallet.mjs';
 import {ethInput,ethPlan,ethPrice,ethReceipt} from '../services/bridgeEthSwap';
 import {bridgeRequestInput} from '../domain/bridgeRequest';
 import {forwardCall, forwardFees, previewForward, retryApprovalPlan, sourceBalance} from '../services/bridgeForward';
@@ -41,9 +43,21 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
  const wallet=z.string().regex(/^0x[0-9a-f]{40}$/).refine(v=>v!==ethers.ZeroAddress);
  const testnet=()=>{if(config.arcChainId!==5042002)throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403)};
  // Quotes are server-created, session-bound and consumed once. Never accept calldata from the client.
- const swaps=new Map<string,{session:string;plan:Awaited<ReturnType<typeof ethPlan>>}>();
+ const swaps=new Map<string,{session:string;plan:NativePlan|Awaited<ReturnType<typeof ethPlan>>}>();
  router.post('/source-swap-price',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
    testnet();return ethPrice(ethInput.parse(req.body));
+ }));
+ router.post('/source-native-plan',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
+   testnet();const p=nativeInput.parse(req.body);
+   for(const [key,row] of swaps)if(row.plan.expires<=Date.now())swaps.delete(key);
+   if(swaps.size>=1024)throw new BridgeTransferError('BRIDGE_RATE_LIMITED',429);
+   const plan=await nativeQuote(p);
+   if(!plan)return {available:false};
+   swaps.set(plan.id,{session:req.sessionProof!.key,plan});
+   return {available:true,plan};
+ }));
+ router.post('/source-native-status',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
+   testnet();return nativeStatus(nativeTracking.parse(req.body));
  }));
  router.post('/source-swap-plan',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
    testnet();const p=ethInput.parse(req.body);
@@ -60,7 +74,7 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
    if(!row||row.session!==proof.key||row.plan.expires<=Date.now())throw new BridgeTransferError('BRIDGE_SWAP_EXPIRED');
    swaps.delete(p.id);
    const circle=p.userToken?await CircleWalletService.bridgeWallet(proof,p.userToken,row.plan.network,p.recipient):null;
-   const plan=await ethPlan(row.plan,row.plan);
+   const plan=row.plan.kind==='native'?await recheckNative(row.plan):await ethPlan(row.plan,row.plan);
    if(proof.account.activeWallet?.toLowerCase()!==p.recipient||registry.current(proof,p.recipient)?.phase==='RESERVED')throw new BridgeTransferError('BRIDGE_TRANSFER_WRITE_UNRESOLVED');
    if(!circle)return {id:plan.id};
    if(!circle.signEthSwap||!circle.addresses.includes(plan.sender))throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);
