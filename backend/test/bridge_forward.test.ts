@@ -22,6 +22,15 @@ async function main(){
     currencyOut:{...currency(11155111),amount:'700000000000000',minimumAmount:'693000000000000'},
     route:{origin:{outputCurrency:currency(84532)},destination:{inputCurrency:currency(11155111)}}}};
   assert.equal(readRelayQuote(p,q).orderId,orderId);
+  const step={id:'deposit',kind:'transaction',status:'incomplete',data:tx,
+   check:{method:'GET',endpoint:'/intents/status/v3?requestId='+requestId}};
+  const v3={...q,steps:[step]};
+  assert.deepEqual(readRelayQuote(p,v3,true),readRelayQuote(p,q));
+  assert.throws(()=>readRelayQuote(p,v3));
+  assert.throws(()=>readRelayQuote(p,q,true));
+  assert.throws(()=>readRelayQuote(p,{...q,steps:[{...step,items:[]}]},true));
+  assert.throws(()=>readRelayQuote(p,{...q,requestId:orderId,steps:[step]},true));
+  assert.throws(()=>readRelayQuote(p,{...q,steps:[{...step,data:{...tx,to:sender}}]},true));
   assert.throws(()=>readRelayQuote(p,{...q,details:{...q.details,recipient:ethers.ZeroAddress}}));
   assert.throws(()=>readRelayQuote(p,{...q,steps:[...q.steps,...q.steps]}));
   assert.throws(()=>readRelayQuote({...p,destination:'Base_Sepolia'},q));

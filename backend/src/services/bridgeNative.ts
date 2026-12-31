@@ -36,14 +36,18 @@ async function responseJson(response:Response){
  }finally{await stream.cancel().catch(()=>{});stream.releaseLock()}
 }
 
-export function readRelayQuote(p:Request,q:any){
+export function readRelayQuote(p:Request,q:any,v3=false){
  const source=serverBridgeRoutes[p.network].chainId,dest=serverBridgeRoutes[p.destination].chainId;
- const step=q?.steps?.[0],item=step?.items?.[0],tx=item?.data,d=q?.details;
+ const step=q?.steps?.[0],item=v3?step:step?.items?.[0],tx=item?.data,d=q?.details;
+ // v3 moves data and status onto the step. Do not accept ambiguous or mixed formats.
+ if(v3){
+  if(step?.items!==undefined||step?.requestId!==undefined||step?.check?.method!=='GET'||
+     step.check.endpoint!=='/intents/status/v3?requestId='+q?.requestId)return invalid();
+ }else if(step?.requestId!==q?.requestId||!Array.isArray(step?.items)||step.items.length!==1||step.data!==undefined)return invalid();
  const native=(entry:any,id:number)=>entry?.currency?.chainId===id&&entry.currency.address===ethers.ZeroAddress&&
    entry.currency.symbol==='ETH'&&entry.currency.decimals===18;
  if(p.network===p.destination||!signature.safeParse(q?.requestId).success||!Array.isArray(q.steps)||q.steps.length!==1||
-    step?.id!=='deposit'||step.kind!=='transaction'||step.requestId!==q.requestId||step.depositAddress||
-    !Array.isArray(step.items)||step.items.length!==1||item?.status!=='incomplete'||!tx||
+    step?.id!=='deposit'||step.kind!=='transaction'||step.depositAddress||item?.status!=='incomplete'||!tx||
     !same(d?.sender,p.sender)||!same(d?.recipient,p.sender)||!native(d.currencyIn,source)||!native(d.currencyOut,dest)||
     !native(d.refundCurrency,source)||!native(d.route?.origin?.outputCurrency,source)||!native(d.route?.destination?.inputCurrency,dest)||
     d.currencyIn.amount!==p.amount||tx.value!==p.amount||tx.chainId!==source||!same(tx.from,p.sender)||!same(tx.to,NATIVE_DEPOSIT)||
@@ -71,7 +75,7 @@ export async function nativeQuote(p:Request):Promise<NativePlan|null>{
  }).catch(()=>null);
  if(!response)return null;
  if(!response.ok){await response.body?.cancel();return null}
- const quote=readRelayQuote(p,await responseJson(response));
+ const quote=readRelayQuote(p,await responseJson(response),!!key);
  return buildNativePlan(quote,expires);
 }
 
