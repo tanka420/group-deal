@@ -24,20 +24,36 @@ export function standardFees(data:unknown){
   if(standard.length!==1||standard[0].minimumFee!==0||standard[0].forwardFee.high<standard[0].forwardFee.med)return bad('BRIDGE_FORWARD_FEE_UNAVAILABLE');
   return standard[0].forwardFee;
 }
-export async function forwardFees(source:Source,destination:Source='Arc_Testnet'){
+export function fastFees(data:unknown,amount:string,allowance:number){
+  const rows=z.array(z.object({finalityThreshold:z.number(),minimumFee:z.number().min(0).max(10000),forwardFee:z.object({med:rate,high:rate})})).max(8).parse(data);
+  const fast=rows.filter(x=>x.finalityThreshold===1000);
+  if(fast.length!==1||!Number.isFinite(allowance)||allowance<=0||BigInt(amount)>BigInt(Math.floor(allowance*1e6)))return bad('BRIDGE_FAST_UNAVAILABLE');
+  const {minimumFee,forwardFee}=fast[0];
+  // Circle returns fractional basis points. Round up to the next USDC subunit.
+  const protocol=(BigInt(amount)*BigInt(Math.ceil(minimumFee*1e6))+9999999999n)/10000000000n;
+  const med=Number(protocol)+forwardFee.med,high=Number((protocol*120n+99n)/100n)+forwardFee.high;
+  if(high<med||high>9999999||BigInt(high)>=BigInt(amount))return bad('BRIDGE_FAST_UNAVAILABLE');
+  return {med,high};
+}
+export async function forwardFees(source:Source,destination:Source='Arc_Testnet',fastAmount?:string){
   if(source===destination)return bad('BRIDGE_ROUTE_INVALID');
   try {
     const response=await fetch('https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/'+serverBridgeRoutes[source].domain+'/'+serverBridgeRoutes[destination].domain+'?forward=true',{redirect:'error',signal:AbortSignal.timeout(7000)});
     if(!response.ok)throw Error();
-    return standardFees(await response.json());
-  } catch {return bad('BRIDGE_FORWARD_FEE_UNAVAILABLE');}
+    const rows=await response.json();
+    if(!fastAmount)return standardFees(rows);
+    if(source==='Arc_Testnet')return bad('BRIDGE_FAST_UNAVAILABLE');
+    const pool=await fetch('https://iris-api-sandbox.circle.com/v2/fastBurn/USDC/allowance',{redirect:'error',signal:AbortSignal.timeout(6000)});
+    if(!pool.ok)return bad('BRIDGE_FAST_UNAVAILABLE');
+    return fastFees(rows,fastAmount,(await pool.json() as {allowance:number}).allowance);
+  } catch {return bad(fastAmount?'BRIDGE_FAST_UNAVAILABLE':'BRIDGE_FORWARD_FEE_UNAVAILABLE');}
 }
 export function forwardCall(s:BridgeTransferScope,kind:'approve'|'burn'){
   if(!s.forward)return bad('BRIDGE_TRANSFER_FORBIDDEN');
   const route=serverBridgeRoutes[s.source],messenger=serverCctp.tokenMessenger;
   const data=kind==='approve'
     ?serverBridgeAbi.encodeFunctionData('approve',[messenger,s.amountBaseUnits])
-    :serverBridgeAbi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,serverBridgeRoutes[destinationOf(s)].domain,ethers.zeroPadValue(mintAddress(s),32),route.usdc,ethers.ZeroHash,s.forward.fee,2000,forwardingHook]);
+    :serverBridgeAbi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,serverBridgeRoutes[destinationOf(s)].domain,ethers.zeroPadValue(mintAddress(s),32),route.usdc,ethers.ZeroHash,s.forward.fee,s.forward.fast?1000:2000,forwardingHook]);
   return {from:s.sender,to:(kind==='approve'?route.usdc:messenger).toLowerCase(),data,value:'0x0'};
 }
 // A fresh Circle challenge may only finish the outstanding approval. It never
@@ -70,7 +86,7 @@ export async function retryApprovalPlan(record:BridgeTransferRecord,read:ServerB
 export async function previewForward(record:BridgeTransferRecord,read:ServerBridgeRead) {
   const s=record.scope;
   if(!s.forward||record.phase!=='RESERVED'||record.writes.some(w=>w.state==='REQUESTED'||w.kind==='burn'))return bad('BRIDGE_TRANSFER_WRITE_UNRESOLVED');
-  const [balances,fees]=await Promise.all([sourceBalance(s.source,s.sender,read),forwardFees(s.source,destinationOf(s))]);
+  const [balances,fees]=await Promise.all([sourceBalance(s.source,s.sender,read),forwardFees(s.source,destinationOf(s),s.forward.fast?s.amountBaseUnits:undefined)]);
   if(Number(s.forward.fee)<fees.med)return bad('BRIDGE_FORWARD_FEE_CHANGED');
   const kind=BigInt(balances.allowance)>=BigInt(s.amountBaseUnits)?'burn':'approve';
   const chainId=serverBridgeRoutes[s.source].chainId;

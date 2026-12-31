@@ -22,7 +22,7 @@ export function validateForwardPlan(r:ServerBridgeRecord,value:unknown):Plan {
  const cost=BigInt(tx.gas)*BigInt(tx.gasPrice);
  if(cost<=0n||cost>10n**16n||!Number.isSafeInteger(Number(tx.nonce)))return reject();
  const approve=p.kind==='approve',expected=approve?abi.encodeFunctionData('approve',[CCTP_TOKEN_MESSENGER,s.amountBaseUnits]):
-  abi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,({Ethereum_Sepolia:0,Base_Sepolia:6,Arbitrum_Sepolia:3,Arc_Testnet:26})[s.forward.destination??'Arc_Testnet'],ethers.zeroPadValue(s.forward.destination?s.sender:s.recipient,32),route.usdc,ethers.ZeroHash,s.forward.fee,2000,hook]);
+  abi.encodeFunctionData('depositForBurnWithHook',[s.amountBaseUnits,({Ethereum_Sepolia:0,Base_Sepolia:6,Arbitrum_Sepolia:3,Arc_Testnet:26})[s.forward.destination??'Arc_Testnet'],ethers.zeroPadValue(s.forward.destination?s.sender:s.recipient,32),route.usdc,ethers.ZeroHash,s.forward.fee,s.forward.fast?1000:2000,hook]);
  if(tx.data!==expected||tx.to!==(approve?route.usdc:CCTP_TOKEN_MESSENGER).toLowerCase())return reject();
  return p;
 }
@@ -32,12 +32,12 @@ export async function assertExternal(provider:Eip1193Provider,source:BridgeSourc
  const accounts=await provider.request({method:'eth_accounts'});
  if(!Array.isArray(accounts)||accounts[0]?.toLowerCase()!==sender||await provider.request({method:'eth_chainId'})!==chain)throw new BridgeSafetyError('BRIDGE_SESSION_CHANGED');
 }
-export function signedForward(raw:string,plan:Plan){
+export function signedForward(raw:string,plan:Pick<Plan,'chainId'|'transaction'>){
  const t=plan.transaction;
  const signed=ethers.Transaction.from(raw.startsWith('0x')?raw:'0x'+raw);
  const cap=BigInt(t.gasPrice);
  const expected=ethers.Transaction.from({type:2,chainId:plan.chainId,nonce:Number(t.nonce),gasLimit:BigInt(t.gas),
-   maxFeePerGas:cap,maxPriorityFeePerGas:cap<1000000000n?cap:1000000000n,value:0n,to:t.to,data:t.data});
+   maxFeePerGas:cap,maxPriorityFeePerGas:cap<1000000000n?cap:1000000000n,value:BigInt(t.value),to:t.to,data:t.data});
  if(signed.from?.toLowerCase()!==t.from||!signed.hash||signed.unsignedSerialized!==expected.unsignedSerialized)return reject();
  return {raw:signed.serialized,hash:signed.hash};
 }

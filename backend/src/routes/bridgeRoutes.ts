@@ -4,6 +4,7 @@ import {ethers} from 'ethers';
 import {circleWalletInput} from '../domain/circleWalletAuthority';
 import {CircleAuthError} from '../domain/circleAuthentication';
 import {CircleWalletService} from '../services/circleWalletService';
+import {ethInput,ethPlan,ethPrice,ethReceipt} from '../services/bridgeEthSwap';
 import {bridgeRequestInput} from '../domain/bridgeRequest';
 import {forwardCall, forwardFees, previewForward, retryApprovalPlan, sourceBalance} from '../services/bridgeForward';
 import {store,type TransactionalStore} from '../db/store';
@@ -39,6 +40,50 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
  const network=z.enum(['Ethereum_Sepolia','Base_Sepolia','Arbitrum_Sepolia','Arc_Testnet']);
  const wallet=z.string().regex(/^0x[0-9a-f]{40}$/).refine(v=>v!==ethers.ZeroAddress);
  const testnet=()=>{if(config.arcChainId!==5042002)throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403)};
+ // Quotes are server-created, session-bound and consumed once. Never accept calldata from the client.
+ const swaps=new Map<string,{session:string;plan:Awaited<ReturnType<typeof ethPlan>>}>();
+ router.post('/source-swap-price',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
+   testnet();return ethPrice(ethInput.parse(req.body));
+ }));
+ router.post('/source-swap-plan',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
+   testnet();const p=ethInput.parse(req.body);
+   for(const [key,row] of swaps)if(row.plan.expires<=Date.now())swaps.delete(key);
+   if(swaps.size>=1024)throw new BridgeTransferError('BRIDGE_RATE_LIMITED',429);
+   const plan=await ethPlan(p);
+   swaps.set(plan.id,{session:req.sessionProof!.key,plan});
+   return plan;
+ }));
+ router.post('/source-swap-ready',(req:AuthenticatedRequest,res)=>execute(req,res,true,async registry=>{
+   testnet();
+   const p=z.object({id,recipient:wallet,userToken:circleWalletInput.shape.userToken.optional()}).strict().parse(req.body);
+   const proof=req.sessionProof!,row=swaps.get(p.id);
+   if(!row||row.session!==proof.key||row.plan.expires<=Date.now())throw new BridgeTransferError('BRIDGE_SWAP_EXPIRED');
+   swaps.delete(p.id);
+   const circle=p.userToken?await CircleWalletService.bridgeWallet(proof,p.userToken,row.plan.network,p.recipient):null;
+   const plan=await ethPlan(row.plan,row.plan);
+   if(proof.account.activeWallet?.toLowerCase()!==p.recipient||registry.current(proof,p.recipient)?.phase==='RESERVED')throw new BridgeTransferError('BRIDGE_TRANSFER_WRITE_UNRESOLVED');
+   if(!circle)return {id:plan.id};
+   if(!circle.signEthSwap||!circle.addresses.includes(plan.sender))throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);
+   return {id:plan.id,challengeId:await circle.signEthSwap(plan)};
+ }));
+ router.post('/source-swap-receipt',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
+   testnet();const {hash:tx,...p}=ethInput.extend({hash}).strict().parse(req.body);
+   return ethReceipt(p,tx);
+ }));
+ router.post('/:id/progress',(req:AuthenticatedRequest,res)=>execute(req,res,true,async(_,read)=>{
+   testnet();empty.parse(req.body);const record=owned(req),w=record.writes.at(-1);
+   if(!record.scope.forward||!w?.hash||w.kind==='mint')return invalid();
+   const source=record.scope.source;
+   const [receipt,head]=await Promise.all([read<{blockNumber:string}|null>(source,'eth_getTransactionReceipt',[w.hash]),
+    read<{number:string}>(source,'eth_getBlockByNumber',['finalized',false])]);
+   let relay:string|undefined;
+   if(w.kind==='burn'&&record.scope.forward.fast&&receipt){
+    const data=await read<{messages?:{status:string;forwardTxHash:string}[]}>(source,'cctp_attestation',[w.hash]).catch(()=>null);
+    const msg=data?.messages?.length===1?data.messages[0]:null;
+    if(msg?.status==='complete'&&hash.safeParse(msg.forwardTxHash).success)relay=msg.forwardTxHash;
+   }
+   return {hash:w.hash,block:receipt?.blockNumber??null,finalized:head.number,relay};
+ }));
  router.post('/source-wallet',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
    testnet();
    const p=circleWalletInput.extend({source:network,recipient:wallet,create:z.boolean()}).strict().parse(req.body);
@@ -65,7 +110,7 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
    return sourceBalance(p.source,p.sender,read);
  }));
  router.post('/forward-fees',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
-   testnet();const p=z.object({source:network,destination:network.optional()}).strict().parse(req.body);return forwardFees(p.source,p.destination);
+   testnet();const p=z.object({source:network,destination:network.optional(),fastAmount:z.string().regex(/^[1-9][0-9]{0,77}$/).optional()}).strict().parse(req.body);return forwardFees(p.source,p.destination,p.fastAmount);
  }));
  router.post('/:id/source-proof',(req:AuthenticatedRequest,res)=>execute(req,res,true,async()=>{
    testnet();const record=owned(req),p=circleWalletInput.parse(req.body);
@@ -102,7 +147,7 @@ export function createBridgeRouter(options:{database:TransactionalStore;origins:
    if(tx.data!==forwardCall(s,kind).data||tx.to!==forwardCall(s,kind).to)invalid();
    const circle=s.forward.mode==='email'?await CircleWalletService.bridgeWallet(req.sessionProof!,circleWalletInput.shape.userToken.parse(p.userToken),s.source,s.recipient):null;
    if(circle&&(!circle.sign||!circle.addresses.includes(s.sender)))throw new BridgeTransferError('BRIDGE_TRANSFER_FORBIDDEN',403);
-   const fees=await forwardFees(s.source,s.forward.destination);
+   const fees=await forwardFees(s.source,s.forward.destination,s.forward.fast?s.amountBaseUnits:undefined);
    if(Number(s.forward.fee)<fees.med||Number(s.forward.fee)>fees.high*2)throw new BridgeTransferError('BRIDGE_FORWARD_FEE_CHANGED');
    const result=await r.ready(req.sessionProof!,record.id,input,read);
    if(!result.dispatchAllowed||!result.transaction)throw new BridgeTransferError('BRIDGE_TRANSFER_WRITE_UNRESOLVED');

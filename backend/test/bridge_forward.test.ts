@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {ethers} from 'ethers';
 import {bridgeFixture,operation,hashes} from '../../frontend/test/fixtures/bridge';
-import {standardFees,forwardCall} from '../src/services/bridgeForward';
+import {ETH_ABI,ETH_ROUTES,ethSwapCall} from '../../shared/arcWallet.mjs';
+import {standardFees,fastFees,forwardCall} from '../src/services/bridgeForward';
 import {serverBridgeRoutes,serverCctp,serverBridgeAbi as abi,forwardingHook,inspectServerBridgeTransfer,verifyServerBridgeReceipt,classifyServerBridgeTransaction,type ServerBridgeRead} from '../src/domain/bridgeReceipt';
 import {newBridgeTransfer,bridgeTransferMessage,authorizeBridgeSource,reserveBridgeTransferWrite,attachBridgeTransferHash,bridgeTransferScope} from '../src/domain/bridgeTransfer';
 import {prepareBridgeClosure,isFreshClosedBridgeHistory} from '../src/domain/bridgeClosure';
@@ -12,12 +13,31 @@ async function main(){
  const standard={finalityThreshold:2000,minimumFee:0,forwardFee:{med:100000,high:125000}};
  assert.deepEqual(standardFees([standard]),standard.forwardFee);
  for(const rows of [[],[standard,standard],[{...standard,minimumFee:1}],[{...standard,forwardFee:{med:-1,high:12}}]])assert.throws(()=>standardFees(rows));
+ const fastRow={...standard,minimumFee:0.325,finalityThreshold:1000};
+ assert.deepEqual(fastFees([fastRow,standard],'100000000',150),{med:103250,high:128900});
+ assert.throws(()=>fastFees([fastRow],'100000000',50));
+ assert.throws(()=>fastFees([standard],'100000000',150));
+ const dex=new ethers.Interface(ETH_ABI);
+ for(const network of Object.keys(ETH_ROUTES) as (keyof typeof ETH_ROUTES)[]){
+  const {usdc}=serverBridgeRoutes[network],sender=operation.sender;
+  const q={network,fee:500,sender,input:'USDC' as const,amount:'1000000',minimum:'9900',expected:'10000',deadline:100000,kind:'swap' as const};
+  const approval=ethSwapCall(dex,usdc,{...q,kind:'approve'});
+  assert.equal(approval.data,dex.encodeFunctionData('approve',[ETH_ROUTES[network].router,q.amount]));
+  assert.throws(()=>ethSwapCall(dex,usdc,{...q,minimum:'1'}));
+  for(const input of ['ETH','USDC'] as const){
+   const tx=ethSwapCall(dex,usdc,{...q,input});
+   const [expiry,parts]=dex.decodeFunctionData('multicall',tx.data);
+   assert.equal(expiry,100000n);assert.equal(parts.length,2);
+   assert.equal(BigInt(tx.value),input==='ETH'?1000000n:0n);
+   assert.equal(parts[1],input==='ETH'?dex.encodeFunctionData('refundETH',[]):dex.encodeFunctionData('unwrapWETH9',[9900,sender]));
+  }
+ }
  const networks=['Base_Sepolia','Ethereum_Sepolia','Arbitrum_Sepolia','Arc_Testnet'] as const;
- for(const source of networks)for(const destination of networks){
- if(source===destination)continue;
+ for(const source of networks)for(const destination of networks)for(const fast of [false,true]){
+ if(source===destination||fast&&source==='Arc_Testnet')continue;
  const target=serverBridgeRoutes[destination];
  const signer=ethers.Wallet.createRandom(),sender=signer.address.toLowerCase(),op={...operation,sender,source},route=serverBridgeRoutes[source],receiver=destination==='Arc_Testnet'?op.recipient:sender,f=bridgeFixture({...op,recipient:receiver});
- const scope=bridgeTransferScope({source,sender,recipient:op.recipient,amountBaseUnits:'1250000',forward:{mode:'email',fee:'125000',...(destination==='Arc_Testnet'?{swapTo:'EURC'}:{destination})}});
+ const scope=bridgeTransferScope({source,sender,recipient:op.recipient,amountBaseUnits:'1250000',forward:{mode:'email',fee:'125000',...(fast?{fast:true}:{}),...(destination==='Arc_Testnet'?{swapTo:'EURC'}:{destination,swapTo:'ETH'})}});
  assert.throws(()=>bridgeTransferScope({...scope,amountBaseUnits:'125000'}));
  const origin='https://testnet.groupdeal.tech',identity={origin,actorId:'buyer',recipient:op.recipient};
  const draft=newBridgeTransfer(identity.actorId,scope,origin,crypto.randomUUID());
@@ -37,7 +57,9 @@ async function main(){
  assert.throws(()=>signedForward(raw,{...plan,transaction:{...transaction,nonce:'0x11'}}));
  assert.throws(()=>validateForwardPlan(record,{...plan,transaction:{...transaction,data:approval.data}}));
  const encode=(msg:string,fee:number)=>msg.slice(0,18)+ethers.toBeHex(target.domain,4).slice(2)+msg.slice(26,2+248*2)+ethers.zeroPadValue(sender,32).slice(2)+ethers.toBeHex(125000,32).slice(2)+ethers.toBeHex(fee,32).slice(2)+'0'.repeat(64)+forwardingHook.slice(2);
- const sent=encode(f.message,0),attested=encode(f.attested,100000);
+ const threshold=(m:string)=>fast?m.slice(0,282)+'000003e8'+m.slice(290):m;
+ const sent=threshold(encode(f.message,0)),attested=threshold(encode(f.attested,100000));
+ assert.throws(()=>classifyServerBridgeTransaction(call,route.chainId,{...scope,forward:{...scope.forward!,fast:fast?undefined:true}}));
  const {burn,mint}=f.records,relayer='0x6666666666666666666666666666666666666666';
  burn.tx.input=call.data;burn.tx.to=burn.receipt.to=call.to;
  burn.receipt.logs=[log(serverCctp.messageTransmitter,'MessageSent',[sent])];

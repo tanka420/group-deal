@@ -1,3 +1,9 @@
+export type EthNetwork='Base_Sepolia'|'Arbitrum_Sepolia'|'Ethereum_Sepolia';
+export type EthTerms={network:EthNetwork;sender:string;fee:number;input:'ETH'|'USDC';kind:'approve'|'swap';amount:string;minimum:string;expected:string;deadline:number};
+export type EthPlan=EthTerms&{id:string;expires:number;chainId:number;transaction:{from:string;to:string;data:string;value:string;chainId:string;nonce:string;gas:string;gasPrice:string}};
+export const ETH_ROUTES:Readonly<Record<EthNetwork,{readonly router:string;readonly quoter:string;readonly weth:string}>>;
+export const ETH_ABI:readonly string[];
+export function ethSwapCall(abi:{encodeFunctionData(name:string,args:unknown[]):string},usdc:string,q:EthTerms):{to:string;data:string;value:string};
 export type ArcWalletToken='USDC'|'EURC'|'cirBTC';
 export type ArcToken={readonly symbol:ArcWalletToken;readonly address:string;readonly decimals:6|8};
 export const ARC_WALLET_CHAIN_ID:5042002;

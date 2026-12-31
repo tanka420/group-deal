@@ -1,3 +1,32 @@
+// Uniswap v3 SwapRouter02 and QuoterV2 on the three Sepolia networks.
+// Use a deadline-bound multicall, wrap native input and unwrap output directly to the signer.
+export const ETH_ROUTES=Object.freeze({
+ Ethereum_Sepolia:Object.freeze({router:'0x3bfa4769fb09eefc5a80d6e87c3b9c650f7ae48e',quoter:'0xed1f6473345f45b75f8179591dd5ba1888cf2fb3',weth:'0xfff9976782d46cc05630d1f6ebab18b2324d6b14'}),
+ Base_Sepolia:Object.freeze({router:'0x94cc0aac535ccdb3c01d6787d6413c739ae12bc4',quoter:'0xc5290058841028f1614f3a6f0f5816cad0df5e27',weth:'0x4200000000000000000000000000000000000006'}),
+ Arbitrum_Sepolia:Object.freeze({router:'0x101f443b4d1b059569d643917553c771e1b9663e',quoter:'0x2779a0cc1c3e0e44d2542ec3e79e3864ae93ef0b',weth:'0x980b62da83eff3d4576c647993b0c1d7faf17c73'}),
+});
+export const ETH_ABI=Object.freeze([
+ 'function approve(address,uint256)',
+ 'function exactInputSingle((address,address,uint24,address,uint256,uint256,uint160)) payable returns(uint256)',
+ 'function multicall(uint256,bytes[]) payable returns(bytes[])',
+ 'function unwrapWETH9(uint256,address) payable',
+ 'function refundETH() payable',
+]);
+export function ethSwapCall(abi,usdc,q){
+ const route=Object.hasOwn(ETH_ROUTES,q.network)&&ETH_ROUTES[q.network];
+ if(!route||![100,500,3000,10000].includes(q.fee)||!['ETH','USDC'].includes(q.input)||
+    !['approve','swap'].includes(q.kind)||BigInt(q.amount)<=0n||BigInt(q.expected)<=0n||
+    BigInt(q.minimum)!==(BigInt(q.expected)*99n+99n)/100n)throw Error('BRIDGE_SWAP_INVALID');
+ const {router,weth}=route,eth=q.input==='ETH',encode=(name,args)=>abi.encodeFunctionData(name,args);
+ if(q.kind==='approve'){
+  if(eth)throw Error('BRIDGE_SWAP_INVALID');
+  return {to:usdc.toLowerCase(),data:encode('approve',[router,q.amount]),value:'0x0'};
+ }
+ const swap=encode('exactInputSingle',[[eth?weth:usdc,eth?usdc:weth,q.fee,eth?q.sender:router,q.amount,q.minimum,0]]);
+ const settle=eth?encode('refundETH',[]):encode('unwrapWETH9',[q.minimum,q.sender]);
+ return {to:router,data:encode('multicall',[q.deadline,[swap,settle]]),value:eth?'0x'+BigInt(q.amount).toString(16):'0x0'};
+}
+
 /** Arc Testnet only. Token addresses: docs.arc.io/arc/references/contract-addresses. */
 export const ARC_WALLET_CHAIN_ID=5042002;
 export const ARC_WALLET_CHAIN='Arc_Testnet';

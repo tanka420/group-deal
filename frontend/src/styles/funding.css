@@ -32,6 +32,12 @@
 .bridge-forward .bridge-source-funds{display:grid;gap:.5rem;font-size:.9rem}
 .bridge-forward .funding-address{min-width:0;overflow-wrap:anywhere}
 .bridge-forward .funding-quote .btn,.bridge-forward [role=alert] .btn{width:100%;margin-top:.5rem}
+.bridge-forward .bridge-speed{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+.bridge-forward .bridge-speed input{width:20px;height:20px;min-height:20px;padding:0;margin:0;flex:none;accent-color:var(--primary)}
+.bridge-forward .bridge-speed small{display:block;color:var(--text-secondary);font-weight:400}
+.bridge-forward .bridge-progress{font-variant-numeric:tabular-nums;line-height:1.5}
+.bridge-forward .eth-leg{padding:0;min-width:0;gap:12px;font-variant-numeric:tabular-nums}
+.bridge-forward .eth-leg>button{width:100%}
 .bridge-forward summary{cursor:pointer;padding:.6rem 0;font-weight:600}
 .bridge-history{flex-wrap:wrap;font-size:.875rem;border-top:1px solid var(--border-medium);padding:.65rem 0}
 .bridge-forward a{text-decoration:underline;text-underline-offset:3px}

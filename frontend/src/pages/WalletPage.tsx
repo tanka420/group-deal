@@ -24,13 +24,13 @@ import {bridgeExplorer,isTxHash} from '../services/bridgeRecovery';
 import {BridgeServerClient} from '../services/bridgeServer';
 import {bridgeSources,type BridgeSource} from '../services/paymentSafety';
 
-type BridgeActivity={kind:'BRIDGE';id:string;principal:string;createdAt:number;amount:string;source:BridgeSource;destination?:BridgeSource;swapTo?:'EURC'|'cirBTC';
+type BridgeActivity={kind:'BRIDGE';id:string;principal:string;createdAt:number;amount:string;source:BridgeSource;destination?:BridgeSource;swapTo?:'EURC'|'cirBTC'|'ETH';
  outcome:'APPROVING'|'TRANSFERRING'|'MINTED'|'CANCELLED'|'NO_BURN';approval?:string;burn?:string;mint?:string};
 function activity(item:unknown,userId:string):WalletOperation|BridgeActivity{
  if(!item||typeof item!=='object'||!('kind' in item)||item.kind!=='BRIDGE')return readWalletOperation(item,userId);
  const r=item as BridgeActivity&{accountId:string};
  if(r.accountId!==userId||!/^([a-f0-9-]{36})$/.test(r.id)||!ethers.isAddress(r.principal)||!Number.isSafeInteger(r.createdAt)||r.createdAt<0||
-    r.destination!==undefined&&(!Object.prototype.hasOwnProperty.call(bridgeSources,r.destination)||r.destination===r.source)||r.swapTo!==undefined&&!['EURC','cirBTC'].includes(r.swapTo)||!Object.prototype.hasOwnProperty.call(bridgeSources,r.source)||typeof r.amount!=='string'||!/^[1-9]\d{0,77}$/.test(r.amount)||BigInt(r.amount)>=2n**256n||
+    r.destination!==undefined&&(!Object.prototype.hasOwnProperty.call(bridgeSources,r.destination)||r.destination===r.source)||r.swapTo!==undefined&&!['EURC','cirBTC','ETH'].includes(r.swapTo)||!Object.prototype.hasOwnProperty.call(bridgeSources,r.source)||typeof r.amount!=='string'||!/^[1-9]\d{0,77}$/.test(r.amount)||BigInt(r.amount)>=2n**256n||
     !['APPROVING','TRANSFERRING','MINTED','CANCELLED','NO_BURN'].includes(r.outcome)||
     [r.approval,r.burn,r.mint].some(h=>h!==undefined&&!isTxHash(h)))throw new WalletUiError('WALLET_RESPONSE_INVALID');
  return r;
@@ -41,7 +41,7 @@ export function WalletPage({onOpenAuth}:{onOpenAuth:()=>void}){
  const [activityView,setActivityView]=useState<'TRADES'|'TRANSFERS'|'RECOVERY'>('TRADES'),[allWallets,setAllWallets]=useState(false),pager=useCursorPage(JSON.stringify([user?.id,token,account,allWallets]));
  const [swap,setSwap]=useState(false),[receive,setReceive]=useState(false),[send,setSend]=useState(false);
  const [pair,setPair]=useState<[ArcWalletToken,ArcWalletToken]>();
- type ReturnRoute={destination:BridgeSource;mode:'email'|'external'};
+ type ReturnRoute={destination:BridgeSource;ethId?:string;mode:'email'|'external'};
  const [returnRoute,setReturnRoute]=useState<ReturnRoute>();
  const bridgeSwap=(from:ArcWalletToken,to:ArcWalletToken,route?:ReturnRoute)=>{setReturnRoute(route);setFunding(null);setPair([from,to]);setSwap(true);void load()};
  const [funding,setFunding]=useState<FundingMethod|null>(null);
@@ -127,7 +127,7 @@ export function WalletPage({onOpenAuth}:{onOpenAuth:()=>void}){
        {r.approval&&<a href={bridgeExplorer('approve',r.source,r.approval)} target="_blank" rel="noreferrer">{text('Cấp quyền','Approval')}</a>}{' '}
        {r.burn&&<a href={bridgeExplorer('burn',r.source,r.burn)} target="_blank" rel="noreferrer">{text('Gửi','Send')}</a>}{' '}
        {r.mint&&<a href={bridgeExplorer('mint',r.source,r.mint,r.destination)} target="_blank" rel="noreferrer">{text('Nhận','Receive')}</a>}
-       {r.swapTo&&r.outcome==='MINTED'&&r.principal===account?.toLowerCase()&&<button type="button" className="btn btn-secondary" onClick={()=>bridgeSwap('USDC',r.swapTo!)}>USDC → {r.swapTo}</button>}
+       {r.swapTo&&r.outcome==='MINTED'&&r.principal===account?.toLowerCase()&&<button type="button" className="btn btn-secondary" onClick={()=>{if(r.swapTo==='ETH'&&r.destination){setReturnRoute({destination:r.destination,ethId:r.id,mode:'external'});setFunding('BRIDGE')}else if(r.swapTo&&r.swapTo!=='ETH')bridgeSwap('USDC',r.swapTo)}}>USDC → {r.swapTo}</button>}
      </div>
    </article>:<article key={r.id} className="wallet-activity"><div><strong>{r.quote.kind==='SEND'?text('Gửi USDC','Send USDC'):r.quote.tokenIn+' → '+r.quote.tokenOut}</strong><p className="muted">{dateTime(r.createdAt,language)}</p></div><div><strong>{formatWalletAmount(BigInt(r.quote.amount),r.quote.tokenIn)} {r.quote.tokenIn}</strong><p>{stateLabel(r)}</p></div><button type="button" className="btn btn-secondary" onClick={()=>{setReviewPreview(false);setReview(r);}}>{text('Xem yêu cầu','View request')}</button></article>)}</div><ListPagination page={pager.page} nextCursor={cursor} pending={loading||loadingMore} onPrevious={pager.previous} onNext={()=>pager.next(cursor)}/>
 
