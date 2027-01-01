@@ -167,7 +167,7 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
         if(!hash&&current?.phase!=="PROJECTED"){
           const expired=await operationRequest<{operation:TransactionOperation}>(token,`/api/transactions/${intent.operationId}/expire`,{});releaseExpired(expired.operation);return;
         }
-        setTxStep("SYNCING");const recovered=await operationRequest<{operation:TransactionOperation}>(token,`/api/transactions/${intent.operationId}/recover`,hash?{txHash:hash}:{});requireProjected(recovered,current,hash||"");
+        setTxHash(hash||null);setTxStep("SYNCING");const recovered=await operationRequest<{operation:TransactionOperation}>(token,`/api/transactions/${intent.operationId}/recover`,hash?{txHash:hash}:{});requireProjected(recovered,current,hash||"");
         localStorage.removeItem(key);localStorage.removeItem(purchaseRetryKey);if(user)localStorage.removeItem(checkpointKey(user.id,intent.operationId));setTxStep("CONFIRMED");setTxError(null);fetchCampaign();return;
       }
       if (!intent?.txHash || !intent.campaignIdentity || !intent.onchainCampaignId) {

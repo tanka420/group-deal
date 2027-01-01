@@ -91,6 +91,34 @@ async function fixture(page:Page,language:'vi'|'en',rawDiagnostic=false,holdCode
   return {dialog,state,retained,keys};
 }
 
+test('a submitted purchase can be minimized during verification and reopens on review',async({page})=>{
+  await page.setViewportSize({width:375,height:760});
+  const f=await fixture(page,'en');
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/api/transactions/checkout-error-operation/recover',async route=>{
+    await wait;
+    await route.fallback();
+  });
+  try{
+    await expect(f.dialog.locator('.purchase-track')).toHaveCount(0);
+    await f.dialog.getByRole('button',{name:'Check previous transaction / order'}).click();
+    await expect(f.dialog.locator('.purchase-track [aria-current=step]')).toContainText('Verify order');
+    const minimize=f.dialog.getByRole('button',{name:'Minimize'});
+    await minimize.click();
+    const resume=page.getByRole('button',{name:/Verifying order/});
+    await expect(resume).toBeFocused();
+    await expect(page.locator('#root')).not.toHaveAttribute('inert','');
+    await page.keyboard.press('Enter');
+    await expect(f.dialog.locator('h2')).toBeFocused();
+    await minimize.click();
+    await expect(resume).toBeVisible();
+  }finally{release();}
+  await expect(f.dialog.locator('.notice-warning')).toContainText('no verified projection');
+  await expect(page.locator('.purchase-resume,.purchase-track')).toHaveCount(0);
+  await f.retained();
+});
+
 for(const language of ['vi','en'] as const)test(`checkout ${language} preserves an unprojected purchase and readable recovery guidance`,async({page},info)=>{
   const f=await fixture(page,language);
   const check=f.dialog.getByRole('button',{name:language==='vi'?'Kiểm tra lại giao dịch / đơn cũ':'Check previous transaction / order',exact:true});

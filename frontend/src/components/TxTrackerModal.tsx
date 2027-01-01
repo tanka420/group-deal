@@ -25,7 +25,7 @@ export function TxTrackerModal({isOpen,step,txHash,errorMessage,onClose,onCheck,
   const minimized=canMinimize&&collapsedHash===txHash;
   const resume=useRef<HTMLButtonElement>(null);
   // A check without a known hash cannot establish that a signature was submitted.
-  const stage=confirmed||step==="SYNCING"&&!!txHash?3:step==="APPROVE"||step==="BROADCAST"?2:1;
+  const stage=confirmed||canMinimize?3:step==="APPROVE"||step==="BROADCAST"?2:1;
   const review=step==="PENDING_CHECK"||failed;
   useLayoutEffect(()=>{
     if(!isOpen||!canMinimize)setCollapsedHash(null);
@@ -71,7 +71,8 @@ export function TxTrackerModal({isOpen,step,txHash,errorMessage,onClose,onCheck,
     </button>,document.body);
   return createPortal(<div className="modal-overlay transaction-overlay" hidden={providerHandoff}><dialog open ref={dialog} className="modal-content transaction-dialog" aria-modal={!providerHandoff} aria-labelledby="transaction-title">
     <h2 id="transaction-title" ref={heading} tabIndex={-1}>{title}</h2>
-    {review?<p className="notice notice-warning" role="status"><AlertTriangle size={18} aria-hidden="true"/>{descriptions[step]}</p>:
+    {review?<p role="status"><AlertTriangle size={18} aria-hidden="true"/> {descriptions[step]}</p>:
+      step==="SYNCING"&&!canMinimize?<p role="status">{descriptions[step]}</p>:
       <ol className="purchase-track" aria-label={text("Tiến trình mua","Purchase progress")}>
         {[text("Kiểm tra cam kết","Review commitment"),text("Ký giao dịch","Sign transaction"),text("Xác minh đơn","Verify order")].map((label,index)=>{
           const done=confirmed||index+1<stage,current=!confirmed&&index+1===stage;

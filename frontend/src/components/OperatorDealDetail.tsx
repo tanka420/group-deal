@@ -63,7 +63,7 @@ export function OperatorDealDetail({selection,onSelectionChange,onReconcile,onDi
   const pendingDelivery=orders.filter((order:any)=>["PENDING","PREPARED","FAILED"].includes(order.deliveryStatus)).length;
   const disputes=orders.filter((order:any)=>order.deliveryStatus==="DISPUTED").length;
   const missingAccounting=orders.filter((order:any)=>order.accountingVerified!==true).length;
-  const loadedScope=text("Chỉ tính các đơn đã tải, chưa bao gồm toàn bộ deal.","Across loaded orders; these are not deal-wide totals.");
+  const loadedScope=text("Chỉ tính các đơn đã tải, không phải tổng toàn deal.","Across loaded orders; these are not deal-wide totals.");
   return <section className="operator-deal" aria-label={text("Kiểm tra deal","Deal inspection")}>
     <div className="action-row"><button className="btn btn-secondary" disabled={loading} onClick={()=>setRevision(r=>r+1)}>{text("Làm mới deal","Refresh deals")}</button>{selected&&<button className="btn btn-secondary" onClick={()=>{setSelected(null);setDetail(null);}}>{text("Quay lại danh sách deal","Back to deal list")}</button>}</div>
     {error&&<p className="notice notice-error" role="alert">{error}</p>}{loading&&<p role="status">{text("Đang tải deal…","Loading deals…")}</p>}
