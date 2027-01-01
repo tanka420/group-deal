@@ -114,6 +114,11 @@ for(const width of widths) test(`four master views remain readable at ${width}px
   await expect(page.locator(".join-steps [aria-current=step]")).toHaveCount(1);await expect(page.locator(".join-dialog .commitment-total")).toContainText("105");await page.screenshot({path:info.outputPath(`buyer-join-${width}.png`)});
   await page.getByRole("button",{name:"Đóng xác nhận mua"}).click();
   await page.goto("/seller/campaigns");await page.getByRole("button",{name:/Tạo chiến dịch mới/}).first().click();await page.getByRole("button",{name:"Dùng phiên bản này"}).click();await page.getByRole("button",{name:"Tiếp tục: cấu hình giá"}).click();await layout(page,width);
+  if(width>=768){
+    const labels=page.locator('.wizard-steps .step-name');
+    await expect(labels).toHaveCount(5);
+    expect(await labels.evaluateAll(items=>items.every(el=>el.clientWidth>48&&el.scrollWidth<=el.clientWidth+1))).toBe(true);
+  }
   await expect(page.locator(".deal-preview [aria-current]")).toHaveCount(0);await scrollForCapture(page);await page.screenshot({path:info.outputPath(`seller-create-${width}.png`),fullPage:true});
   await page.goto("/#operator");await selectOperatorSection(page,{name:"Kiểm tra deal",exact:true});await page.locator(".operator-deal .operator-order-list").getByRole("button",{name:"Kiểm tra deal",exact:true}).click();await expect(page.locator(".operator-deal-card h2")).toContainText("Digital toolkit");await layout(page,width);
   await expect(page.locator(".operator-deal .notice-warning")).toContainText("chưa phải xác minh chain");await scrollForCapture(page);await page.screenshot({path:info.outputPath(`operator-detail-${width}.png`),fullPage:true});

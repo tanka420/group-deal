@@ -80,7 +80,7 @@
 .workspace-app .workspace-heading{align-items:center;margin-bottom:20px;gap:12px}
 .workspace-app .workspace-heading h1{margin:0}
 .workspace-app .workspace-heading p{margin-top:6px}
-.workspace-app :is(.seller-profile-editor>form,.seller-identity-panel,.operator-workspace-content)>.btn{justify-self:start;width:fit-content;max-width:100%;white-space:normal}
+.workspace-app :is(.seller-profile-editor>form,.seller-identity-panel,.operator-workspace-content,.operator-account-profile)>.btn{justify-self:start;width:fit-content;max-width:100%;white-space:normal}
 .workspace-app .seller-list-filters{gap:12px;align-items:end}
 .workspace-app .seller-list-filters>label{min-width:0;flex:1 1 180px}
 .workspace-app .seller-list-filters .date-filter[open]{flex:1 0 100%}
@@ -102,6 +102,11 @@
 .workspace-app .operator-administration .operator-outbox-controls form{width:100%;align-items:end}
 .workspace-app .operator-administration .operator-outbox-controls label:first-child{flex:1 1 220px;min-width:0}
 .workspace-app .seller-create-layout .wizard-steps button{background:white}
+@media(min-width:768px){
+ .workspace-app .seller-create-layout .wizard-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+ .workspace-app .wizard-steps button{gap:8px;padding:10px 8px;line-height:1.4}
+ .workspace-app .wizard-steps .step-name{min-width:0;overflow-wrap:anywhere}
+}
 .workspace-app .seller-create-layout .wizard-steps button[aria-current=step]{border-color:var(--primary);color:var(--primary-dark)}
 @media(max-width:767px){
  .workspace-app .app-header .logo-text{font-size:16px}

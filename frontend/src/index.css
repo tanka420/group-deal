@@ -832,7 +832,7 @@ img { max-width: 100%; }
 .wizard-steps li { margin:.5rem 0; }
 .wizard-steps button { display:flex; gap:.6rem; align-items:center; min-height:44px; width:100%; padding:.65rem; border-radius:var(--radius-md); border:0; background:transparent; text-align:left; color:var(--text-secondary); }
 .wizard-steps button[aria-current=step] { background:var(--bg-tertiary); color:var(--primary); font-weight:700; }
-.wizard-steps button span { flex:none; width:1.5rem; }
+.wizard-steps button span:first-child { flex:none; width:1.5rem; }
 .wizard-main h1 { margin-bottom:1.25rem; }
 .wizard-main fieldset { border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:1rem; min-width:0; margin:1rem 0; }
 .tier-editor-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:.6rem; align-items:end; margin-bottom:.75rem; }

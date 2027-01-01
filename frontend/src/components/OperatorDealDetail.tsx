@@ -19,9 +19,17 @@ export function OperatorDealDetail({selection,onSelectionChange,onReconcile,onDi
   const sections=useRef<HTMLElement>(null);
   useEffect(()=>{
     const rail=sections.current,active=rail?.querySelector<HTMLElement>('[aria-current=page]');
-    if(!rail||!active||rail.scrollWidth<=rail.clientWidth)return;
-    const x=active.getBoundingClientRect().left-rail.getBoundingClientRect().left;
-    if(x<0||x+active.offsetWidth>rail.clientWidth)rail.scrollLeft+=x-(rail.clientWidth-active.offsetWidth)/2;
+    if(!rail||!active)return;
+    const reveal=()=>{
+      if(rail.scrollWidth<=rail.clientWidth)return;
+      const x=active.getBoundingClientRect().left-rail.getBoundingClientRect().left;
+      if(x<0||x+active.offsetWidth>rail.clientWidth)rail.scrollLeft+=x-(rail.clientWidth-active.offsetWidth)/2;
+    };
+    reveal();
+    const resize=new ResizeObserver(reveal);
+    resize.observe(rail);
+    for(const button of Array.from(rail.children))resize.observe(button);
+    return()=>resize.disconnect();
   },[view,detail,selected]);
   const setView=(next:View)=>{if(selection===undefined)setLocalView(next);else if(selected)onSelectionChange?.({id:selected,view:next});};
   const requestScope=JSON.stringify([user?.id,token,selected,revision]),loading=loadedRequestScope!==requestScope||readLoading,error=loadedRequestScope===requestScope?readError:null;
