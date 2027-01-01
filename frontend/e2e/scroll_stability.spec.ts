@@ -47,7 +47,12 @@ test('keyboard focus remains visible after viewport changes',async({page})=>{
 for(const language of ['en','vi'])for(const kind of ['send','receive'] as const)for(const size of [{width:375,height:844},{width:375,height:480},{width:1440,height:900}])test(`wallet ${kind} keeps scroll and sticky close at ${size.width}x${size.height} ${language}`,async({page},info)=>{
  const f=await fixture(page,language),en=language==='en';await page.setViewportSize(size);await page.goto('/wallet');
  const trigger=page.getByRole('button',{name:kind==='send'?(en?'Send':'Gửi'):(en?'Receive':'Nhận'),exact:true});await expect(trigger).toBeEnabled();
- await page.evaluate(()=>document.fonts.ready);await trigger.evaluate(el=>{const target=el.getBoundingClientRect().top+scrollY-innerHeight*.45;window.scrollTo({top:Math.max(0,target),behavior:'instant'});});
+ await page.evaluate(()=>document.fonts.ready);
+ // Leave the compact action row below the sticky header even on tall screens.
+ await trigger.evaluate(el=>{
+  const target=el.getBoundingClientRect().top+scrollY-Math.min(150,innerHeight*.32);
+  window.scrollTo({top:target,behavior:'instant'});
+ });
  await frames(page);const before=await page.evaluate(()=>scrollY);expect(before).toBeGreaterThan(0);await trigger.click();
  const d=page.getByRole('dialog',{name:kind==='send'?(en?'Send USDC':'Gửi USDC'):(en?'Receive USDC':'Nhận USDC'),exact:true});await expect(d).toBeVisible();
  if(kind==='receive')await expect(d.locator('.wallet-qr')).toBeVisible();
