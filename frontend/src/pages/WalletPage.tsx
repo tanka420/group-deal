@@ -5,7 +5,7 @@ import {ListPagination} from '../components/ListPagination';
 import {dateTime} from '../utils/dateTime';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ethers} from 'ethers';
-import {ArrowDownLeft,ArrowUpRight,RefreshCw} from 'lucide-react';
+import {ArrowDownLeft,ArrowUpRight,RefreshCw,Check,Copy,Eye,EyeOff,ArrowLeftRight,Repeat2,ChevronRight,Info} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
 import {useWeb3} from '../context/Web3Context';
 import {useLanguage} from '../context/LanguageContext';
@@ -106,22 +106,87 @@ export function WalletPage({onOpenAuth}:{onOpenAuth:()=>void}){
   locked.current=true;setQuoting(true);const current=capture();try{const operation=readWalletOperation(await walletRequest(token,'/preview',{requestId:crypto.randomUUID(),intent:{kind:'SEND',recipient:recipient.toLowerCase(),amount:sendAmount}}),user.id);if(!current())return;if(operation.principal!==account.toLowerCase())throw new WalletUiError('WALLET_SCOPE_CHANGED');setReviewPreview(true);setSend(false);setReview(operation);}catch(e){if(current())setSendError(walletError(e,en));}finally{locked.current=false;if(alive.current)setQuoting(false);}};
  const balance=(symbol:ArcWalletToken)=>{const token=balances?.tokens.find(t=>t.symbol===symbol);return token?formatWalletAmount(BigInt(token.balance),symbol):'—';};
  const stateLabel=(r:WalletOperation)=>{if(r.quote.kind==='SWAP'&&r.steps.some(s=>s.state==='CONFIRMED')&&r.steps.some(s=>s.state==='PLANNED')&&r.steps.every(s=>s.state==='CONFIRMED'||s.state==='PLANNED'))return text('Đã cấp quyền · chưa hoán đổi','Approved · swap not started');const state=walletState(r);return state==='CONFIRMED'?text('Đã xác minh','Verified'):state==='REVERTED'?text('Thất bại trên chain','Reverted on chain'):state==='QUOTED'?text('Chưa ký','Unsigned'):state==='SUBMITTED'?text('Chờ biên nhận','Receipt pending'):text('Cần kiểm tra kết quả','Result needs checking');};
+ const [hidden,setHidden]=useState(false),[copyState,setCopyState]=useState<'copied'|'manual'>();
+ useEffect(()=>setCopyState(undefined),[account,user?.id]);
+ useEffect(()=>{
+  if(copyState!=='copied')return;
+  const timer=setTimeout(()=>setCopyState(undefined),2400);
+  return()=>clearTimeout(timer);
+ },[copyState]);
+ const copyWallet=async()=>{
+  if(!account)return;
+  const current=capture();
+  try{await navigator.clipboard.writeText(account);if(current())setCopyState('copied')}
+  catch{if(current())setCopyState('manual')}
+ };
+ const visibilityLabel=hidden?text('Hiện số dư','Show balances'):text('Ẩn số dư','Hide balances');
+ const refreshLabel=loading?text('Đang cập nhật…','Updating…'):text('Cập nhật số dư và hoạt động','Refresh balances and activity');
+ const shown=(symbol:ArcWalletToken)=>hidden?'••••••':balance(symbol);
  const emptyUsdc=balances?.principal===account?.toLowerCase() && balances?.tokens.some(t=>t.symbol==='USDC'&&BigInt(t.balance)===0n);
  if(!user||!token)return <SignedOutPage title={text('Ví của tôi','My wallet')} description={text('Đăng nhập để xem và quản lý ví của bạn.','Sign in to view and manage your wallet.')} onOpenAuth={onOpenAuth}/>;
- return <section className="wallet-page"><header className="catalog-heading buyer-page-heading"><div><h1>{text('Ví của tôi','My wallet')}</h1><p className="muted">{text('Nhận, gửi và đổi tài sản trên Arc.','Receive, send and swap assets on Arc.')}</p></div><span className="badge">Arc Testnet · {text('Tiền thử nghiệm','Test tokens')}</span></header>
-  {!user&&<button type="button" className="btn btn-primary wallet-login-action" onClick={onOpenAuth}>{text('Đăng nhập','Sign in')}</button>}
-  <div className="wallet-workspace"><section className="glass-card wallet-summary"><div className="wallet-card-heading"><h2>{text('Số dư thanh toán','Payment balance')}</h2><span className="badge">{!account?text('Chưa chọn ví','No wallet selected'):walletMode==='CIRCLE_EMBEDDED'?text('Ví email','Email wallet'):text('Ví ngoài','External wallet')}</span></div><div><div className="wallet-balance">{balance('USDC')} <span>USDC</span></div><p className="muted">{text('USDC dùng để mua deal và trả phí mạng.','USDC pays for deals and network fees.')}</p></div>
-   <p className="font-mono wallet-address">{account||text('Đăng nhập và chọn ví để xem địa chỉ.','Sign in and select a wallet to view its address.')}</p>
-   <div className="wallet-shortcuts"><button type="button" className="btn btn-secondary" ref={receiveButton} disabled={!usable} onClick={()=>setReceive(true)}><ArrowDownLeft size={17} aria-hidden="true"/>{text('Nhận','Receive')}</button><button type="button" className="btn btn-secondary" ref={sendButton} disabled={!usable} onClick={()=>setSend(true)}><ArrowUpRight size={17} aria-hidden="true"/>{text('Gửi','Send')}</button><button type="button" className="btn btn-secondary" disabled={!usable} onClick={()=>{setReturnRoute(undefined);setPair(undefined);setSwap(true)}}>{text('Hoán đổi','Swap')}</button><button type="button" className="btn btn-secondary" disabled={!usable} onClick={()=>openBridge()}>Bridge USDC</button></div>
-   <div className="wallet-funding">
-    {emptyUsdc&&<p role="status">{text('Ví chưa có USDC. Nhận USDC thử nghiệm từ faucet để trả phí trên Arc.','Your wallet has no USDC. Get test USDC from the faucet to pay Arc network fees.')}</p>}
-    <div className="wallet-shortcuts">
-     <button type="button" className={'btn '+(emptyUsdc?'btn-primary':'btn-secondary')} disabled={!usable} onClick={()=>setFunding('FAUCET')}>Testnet Faucet</button>
+ return <section className="wallet-page">
+  <header className="catalog-heading buyer-page-heading wallet-heading">
+   <h1>{text('Ví của tôi','My wallet')}</h1>
+   <span className="wallet-network"><span aria-hidden="true">A</span>Arc Testnet · {text('Tiền thử nghiệm','Test tokens')}</span>
+  </header>
+  <div className="wallet-workspace">
+   <section className="glass-card wallet-summary" data-balances-hidden={hidden||undefined} aria-labelledby="wallet-balance-title">
+    <div className="wallet-overview">
+     <div className="wallet-payment">
+      <div className="wallet-card-heading">
+       <h2 id="wallet-balance-title">{text('Số dư thanh toán','Payment balance')}</h2>
+       <button type="button" className="wallet-tool" aria-label={visibilityLabel} title={visibilityLabel} onClick={()=>setHidden(v=>!v)}>
+        {hidden?<EyeOff size={17} aria-hidden="true"/>:<Eye size={17} aria-hidden="true"/>}
+       </button>
+       {usable&&<button type="button" className="wallet-tool" aria-label={refreshLabel} title={refreshLabel} disabled={loading} onClick={()=>void load()}>
+        <RefreshCw size={16} aria-hidden="true"/>
+       </button>}
+      </div>
+      <div className="wallet-balance">{shown('USDC')} <span>USDC</span></div>
+      <div className="wallet-address">
+       {!account?text('Chưa chọn ví','No wallet selected'):<>
+        <span>{walletMode==='CIRCLE_EMBEDDED'?text('Ví email','Email wallet'):text('Ví ngoài','External wallet')} ·</span>
+        <button type="button" className="wallet-tool" title={account} aria-label={text('Sao chép địa chỉ ví','Copy wallet address')+' '+account} onClick={copyWallet}>
+         {account.slice(0,6)}…{account.slice(-4)}
+         {copyState==='copied'?<Check size={16} aria-hidden="true"/>:<Copy size={15} aria-hidden="true"/>}
+        </button>
+       </>}
+      </div>
+      {copyState&&<p role="status" className="wallet-copy-message">{copyState==='copied'?text('Đã chép địa chỉ ví.','Wallet address copied.'):text('Hãy chọn và sao chép địa chỉ này','Select and copy this address')+' '+account}</p>}
+      {balanceError&&<p role="status" className="wallet-error">{balanceError}</p>}
+     </div>
+     <div className="wallet-actions">
+      <div className="wallet-shortcuts">
+       <button type="button" className="btn btn-secondary" ref={receiveButton} disabled={!usable} onClick={()=>setReceive(true)}>
+        <span><ArrowDownLeft size={25} aria-hidden="true"/></span>{text('Nhận','Receive')}
+       </button>
+       <button type="button" className="btn btn-secondary" ref={sendButton} disabled={!usable} onClick={()=>setSend(true)}>
+        <span><ArrowUpRight size={25} aria-hidden="true"/></span>{text('Gửi','Send')}
+       </button>
+       <button type="button" className="btn btn-secondary" disabled={!usable} onClick={()=>{setReturnRoute(undefined);setPair(undefined);setSwap(true)}}>
+        <span><ArrowLeftRight size={23} aria-hidden="true"/></span>{text('Hoán đổi','Swap')}
+       </button>
+       <button type="button" className="btn btn-secondary" aria-label="Bridge USDC" disabled={!usable} onClick={()=>openBridge()}>
+        <span><Repeat2 size={25} aria-hidden="true"/></span>Bridge
+       </button>
+      </div>
+      <div className="wallet-funding">
+       {emptyUsdc?<p role="status">{text('Ví chưa có USDC. Nhận USDC thử nghiệm từ faucet để trả phí trên Arc.','Your wallet has no USDC. Get test USDC from the faucet to pay Arc network fees.')}</p>:
+        <span>{text('Cần USDC thử nghiệm?','Need test USDC?')}</span>}
+       <button type="button" className={emptyUsdc?'btn btn-primary':'wallet-tool'} disabled={!usable} onClick={()=>setFunding('FAUCET')}>
+        Testnet Faucet <ChevronRight size={14} aria-hidden="true"/>
+       </button>
+      </div>
+     </div>
     </div>
-   </div>
-   <dl className="wallet-assets">{Object.values(ARC_WALLET_TOKENS).map(t=><div key={t.symbol}><dt>{t.symbol}</dt><dd>{balance(t.symbol)}</dd></div>)}</dl>{balanceError&&<p role="status">{balanceError}</p>}{usable&&<button type="button" className="btn btn-ghost" disabled={loading} onClick={()=>void load()}><RefreshCw size={15} aria-hidden="true"/>{loading?text('Đang cập nhật…','Updating…'):text('Cập nhật số dư và hoạt động','Refresh balances and activity')}</button>}
-   <p className="muted">{text('Đổi EURC hoặc cirBTC sang USDC trước khi thanh toán deal.','Swap EURC or cirBTC to USDC before paying for a deal.')}</p>
-  </section>
+    <dl className="wallet-assets">
+     {Object.values(ARC_WALLET_TOKENS).map(({symbol})=><div key={symbol}>
+      <dt><span aria-hidden="true" data-token={symbol}>{symbol==='USDC'?'$':symbol==='EURC'?'€':'₿'}</span>{symbol}</dt>
+      <dd>{shown(symbol)}</dd>
+     </div>)}
+    </dl>
+   </section>
+   <p className="wallet-payment-note"><Info size={16} aria-hidden="true"/>{text('USDC dùng để mua deal và trả phí trên Arc.','USDC pays for deals and network fees on Arc.')}</p>
   <section className="glass-card wallet-history"><h2 id="wallet-history-title">{text('Hoạt động ví','Wallet activity')}</h2><label className="wallet-scope">{text('Phạm vi hoạt động','Activity scope')}<select className="form-input" value={allWallets?'ALL':'SELECTED'} onChange={e=>setAllWallets(e.target.value==='ALL')}><option value="SELECTED">{text('Ví đang chọn','Selected wallet')}</option><option value="ALL">{text('Tất cả ví thuộc tài khoản','All account wallets')}</option></select></label><div className="wallet-activity-tabs" role="group" aria-label={text('Loại hoạt động','Activity type')}>{([['TRADES','Mua bán GroupDeal','GroupDeal trades'],['TRANSFERS','Gửi & hoán đổi','Transfers & swaps'],['RECOVERY','Lịch sử & phục hồi deal','Deal history & recovery']] as const).map(([id,vi,en])=><button type="button" className={'btn '+(activityView===id?'btn-primary':'btn-secondary')} aria-pressed={activityView===id} key={id} onClick={()=>setActivityView(id)}>{text(vi,en)}</button>)}</div>{activityView==='TRADES'&&user&&<WalletActivity principal={allWallets?undefined:account??undefined}/>} {activityView==='RECOVERY'&&<TransactionHistory principal={allWallets?undefined:account??undefined}/>} {activityView==='TRANSFERS'&&<><p className="muted">{text('Các lệnh gửi, hoán đổi và bridge bạn đã tạo trên GroupDeal.','Transfers, swaps and bridges started on GroupDeal.')}</p>{loading&&<p role="status">{text('Đang tải…','Loading…')}</p>}{readError&&<p role="alert" className="wallet-error">{readError}</p>}{!usable&&<p>{text('Đăng nhập và chọn ví để xem hoạt động.','Sign in and select a wallet to view activity.')}</p>}{usable&&token&&user&&account&&!funding&&!bridge.active&&<NativeBridgeHistory onOpen={native=>openBridge({native,destination:native.destination,mode:'external'})} key={user.id+':'+account} userId={user.id} token={token} account={account} en={en}/>}{bridge.minimized&&<button className="btn btn-secondary" type="button" onClick={()=>openBridge()}>Bridge · {bridge.status?.title} · {text('Xem tiến trình','View progress')}</button>}{usable&&!bridge.active&&!loading&&!readError&&!history.length&&(!user||!account||!nativeRows(trackingKey(user.id,account)).length)&&<p>{text('Chưa có lệnh gửi, hoán đổi hoặc bridge.','No transfers, swaps or bridges yet.')}</p>}
    <div className="wallet-activity-list" role="region" aria-label={text('Danh sách gửi và hoán đổi','Transfers and swaps list')} tabIndex={0}>{history.map(r=>'kind' in r?<article key={r.id} className="wallet-activity">
      <div><strong>Bridge · {bridgeSources[r.source].label} → {bridgeSources[r.destination??'Arc_Testnet'].label}</strong><p className="muted">{dateTime(r.createdAt,language)}</p></div>

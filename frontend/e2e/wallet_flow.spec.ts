@@ -475,6 +475,36 @@ test('send and swap previews never appear in wallet activity or start a signing 
 
 test('expired server preview requires refreshing without creating activity or a signature',async({page})=>{const f=await fixture(page),d=await openTransfer(page);await page.route('**/api/wallet/flows/start',r=>r.fulfill({status:409,json:{code:'WALLET_PREVIEW_EXPIRED'}}));await d.getByRole('button',{name:'Send USDC',exact:true}).click();await expect(d.getByRole('alert')).toContainText('quote expired');await expect(d.getByRole('button',{name:'Send USDC',exact:true})).toBeDisabled();await d.getByRole('button',{name:'Refresh quote and review',exact:true}).click();await expect(d.getByRole('button',{name:'Send USDC',exact:true})).toBeEnabled();expect(f.quotes).toBe(2);expect(f.started.size).toBe(0);expect(f.readies).toBe(0);expect(f.signs).toBe(0);expect(f.errors).toEqual([]);});
 
+for(const lang of ['vi','en'] as const)test('wallet compact actions and balance tools '+lang,async({page},info)=>{
+ const en=lang==='en',state=await fixture(page,true,false,true,lang);
+ const summary=page.locator('.wallet-summary');
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(value:string)=>{(window as any).copied=value}}}));
+ await summary.getByRole('button',{name:en?'Hide balances':'Ẩn số dư'}).click();
+ await expect(summary.locator('.wallet-assets dd')).toHaveText(['••••••','••••••','••••••']);
+ await expect(summary.locator('.wallet-balance')).not.toContainText('12.5');
+ await expect(page.locator('.account-pill-btn .account-summary>.font-mono')).toBeHidden();
+ await summary.getByRole('button',{name:en?'Show balances':'Hiện số dư'}).click();
+ await expect(summary.locator('.wallet-balance')).toContainText('12.5');
+ for(const width of [320,390,768,1440]){
+  await page.setViewportSize({width,height:940});
+  await page.mouse.move(0,0);
+  const metrics=await summary.evaluate(el=>{
+   const buttons=Array.from(el.querySelectorAll('.wallet-shortcuts button'),n=>n.getBoundingClientRect());
+   const balance=el.querySelector('.wallet-balance')!.getBoundingClientRect();
+   return {top:buttons.map(b=>b.top),wide:buttons.map(b=>b.width),fits:el.scrollWidth<=el.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1,
+    aligned:innerWidth>1000?balance.right<buttons[0].left:balance.bottom<buttons[0].top};
+  });
+  expect(metrics.fits).toBe(true);expect(metrics.aligned).toBe(true);
+  expect(metrics.top).toHaveLength(4);expect(new Set(metrics.top).size).toBe(1);
+  expect(Math.max(...metrics.wide)).toBeLessThan(104);expect(Math.min(...metrics.wide)).toBeGreaterThanOrEqual(44);
+  await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  await page.screenshot({path:info.outputPath('wallet-'+lang+'-'+width+'.png')});
+ }
+ await summary.getByRole('button',{name:en?/Copy wallet address/:/Sao chép địa chỉ ví/}).click();
+ await expect.poll(()=>page.evaluate(()=>(window as any).copied)).toBe(principal);
+ expect(state.errors).toEqual([]);expect(state.signs).toBe(0);
+});
+
 for(const width of [375,1440])test('wallet layout and shared page widths stay consistent at '+width+'px',async({page},info)=>{
  await page.setViewportSize({width,height:1000});const f=await fixture(page);
  await expect(page.locator('.wallet-page').getByText('Fund USDC',{exact:true})).toHaveCount(0);await expect(page.locator('#wallet-swap-amount')).toHaveCount(0);

@@ -356,7 +356,7 @@ const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)
   const canForward=forwarding&&serverReady&&!recordFault&&!!account&&!!token&&!!user&&(!journal||!!serverRecord?.scope.forward||['MINTED','NO_BURN'].includes(inspection.state))&&(!serverRecord||!!serverRecord.scope.forward||serverRecord.phase!=='RESERVED');
   const automatic=canForward&&!manual;
   const latest=journal?.writes[journal.writes.length-1];
-  const manualProgress=journal&&latest&&inspection.state!=='NO_BURN';
+  const manualProgress=host&&journal&&latest&&inspection.state!=='NO_BURN';
   const manualDone=inspection.state==='MINTED';
   const manualBurned=inspection.state==='BURNED';
   const manualWaiting=busy&&latest?.state==='BROADCAST';
@@ -419,8 +419,8 @@ const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)
           </dl>
           <p>{text('Báo giá có hiệu lực 60 giây. CCTP tiêu chuẩn cần chờ mạng nguồn xác nhận, thường mất vài phút hoặc lâu hơn.', 'The quote lasts 60 seconds. Standard CCTP waits for source finality, which can take several minutes or longer.')}</p>
         </div>}
-        <button type="button" className="btn btn-primary" disabled={busy || unresolved || !external.configured || !token || !account} onClick={() => void execute()}><ArrowRightLeft size={16} aria-hidden="true" />{busy ? text('Đang xử lý CCTP...','Processing CCTP...'):quote ? text('Xác nhận bridge USDC vào Arc','Confirm USDC bridge to Arc'):text('Lấy báo giá bridge USDC vào Arc','Get a USDC bridge quote')}</button>
         </>}
+        <button type="button" className={'btn '+(manualProgress&&!manualDone?'btn-secondary':'btn-primary')} disabled={!!manualProgress&&!manualDone || busy || unresolved || !external.configured || !token || !account} onClick={() => void execute()}><ArrowRightLeft size={16} aria-hidden="true" />{busy ? text('Đang xử lý CCTP...','Processing CCTP...'):quote ? text('Xác nhận bridge USDC vào Arc','Confirm USDC bridge to Arc'):text('Lấy báo giá bridge USDC vào Arc','Get a USDC bridge quote')}</button>
         {manualProgress&&!manualDone&&<MinimizeBridge/>}
         {progress && <p role="status">{show(progress)}</p>}{error && <p role="alert" className="funding-error">{show(error)}</p>}
         {shortfall && <div className="funding-shortfall">
