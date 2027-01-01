@@ -110,7 +110,7 @@
 .storefront-app .catalog-categories{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 24px}
 .storefront-app .catalog-categories button{font:inherit;font-size:13px;min-height:44px;padding:8px 15px;background:transparent;border:0;border-radius:6px;color:var(--text-secondary);cursor:pointer}
 .storefront-app .catalog-categories button:hover{background:#f2f5fa}
-.storefront-app .catalog-categories button[aria-pressed=true]{background:#172c4d;color:white}
+.storefront-app .catalog-categories button[aria-pressed=true]{background:var(--primary);color:white}
 .storefront-app .catalog-chips{margin:0 0 28px}
 .storefront-app .catalog-chips .btn{font-size:12px}
 .storefront-app .catalog-page>.catalog-results-heading{margin:10px 0 16px}
@@ -337,3 +337,12 @@
  .storefront-app .deal-mobile-join-cta{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px 18px;width:100%;min-height:58px;padding:12px 20px calc(12px + env(safe-area-inset-bottom));border:0;border-radius:0;font-size:14px;white-space:normal}
  .deal-mobile-join-cta .deal-price,.deal-mobile-join-cta .deal-price small{color:inherit;font-size:14px}
 }
+
+.app-header button[aria-controls="header-notifications"]{min-width:44px;min-height:44px}
+.storefront-app .catalog-page>.catalog-results-heading{gap:12px;align-items:center;flex-wrap:wrap}
+.storefront-app .catalog-page>.catalog-results-heading .btn{min-height:44px;white-space:normal}
+.storefront-app .catalog-deal-action{color:var(--primary-dark);border-color:var(--border-medium)}
+.storefront-app .catalog-deal-action:hover{border-color:var(--primary)}
+.storefront-app .account-page>.btn{width:fit-content;max-width:100%;white-space:normal}
+.support-page :is(.support-heading,.support-policy),.account-sections,.notifications-page{overflow-wrap:anywhere}
+.support-page .support-policy{line-height:1.55;font-size:.9375rem}

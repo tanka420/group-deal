@@ -142,7 +142,7 @@ export function TransactionHistory({onRecovered,principal}:{onRecovered?:()=>voi
     <button type="button" className="btn btn-secondary" disabled={loading||!!busy} onClick={()=>void load()}>{text("Tải lại lịch sử","Reload history")}</button>
     {!user&&<p role="status">{text("Đăng nhập để xem lịch sử giao dịch.","Sign in to view transaction history.")}</p>}
     {loading&&<p role="status">{text("Đang tải lịch sử…","Loading history…")}</p>}
-    {user&&!loading&&!error&&visibleOperations.length===0&&<p>{text("Chưa có intent giao dịch.","No transaction intents yet.")}</p>}
+    {user&&!loading&&!error&&visibleOperations.length===0&&<p>{text("Chưa có yêu cầu giao dịch.","No transaction intents yet.")}</p>}
     <ul className="operation-list" tabIndex={0} aria-label={text("Danh sách lịch sử và phục hồi","History and recovery list")}>{visibleOperations.map(operation=>{
       const hash=operation.txHash||(user?localBroadcast(user.id,operation.id):undefined);
       const resumable=operation.phase==="PREPARED"&&!hash;

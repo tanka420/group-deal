@@ -12,6 +12,26 @@ async function setup(page:Page,language='vi'){
 async function orders(page:Page,value:any[],extra:any={}){await page.route('**/api/orders/buyer**',r=>r.fulfill({json:{pagination:{limit:20,nextCursor:null},buyerAccountId:'buyer',serverTime:Date.now(),projection:{source:'INDEXER',financialStateChainVerified:false},orders:value,...extra}}));}
 async function preserved(page:Page){expect(await page.evaluate(()=>localStorage.getItem('groupdeal_operation_checkpoints'))).toBe('order-view-checkpoints-preserved');expect(await page.locator('body').textContent()).not.toContain(marker);expect(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).not.toContain(marker);}
 async function switchAccount(page:Page){await page.evaluate(()=>{const oldValue=localStorage.getItem('groupdeal_token');localStorage.setItem('groupdeal_token','other-session');window.dispatchEvent(new StorageEvent('storage',{key:'groupdeal_token',oldValue,newValue:'other-session',storageArea:localStorage}));});}
+for(const language of ['vi','en'])test('order status fits between phone and desktop layouts '+language,async({page})=>{
+ await setup(page,language);
+ await orders(page,[row()]);
+ await page.goto('/orders');
+ const badge=page.locator('.order-row .badge').first();
+ await expect(badge).toBeVisible();
+ for(const width of [320,600,601,768,1024,1100,1101]){
+  await page.setViewportSize({width,height:900});
+  const fit=await badge.evaluate(el=>{
+   const box=el.getBoundingClientRect();
+   const siblings=Array.from(el.parentElement!.children).filter(child=>child!==el);
+   return el.scrollWidth<=el.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1&&siblings.every(child=>{
+    const r=child.getBoundingClientRect();
+    return box.right<=r.left||box.left>=r.right||box.bottom<=r.top||box.top>=r.bottom;
+   });
+  });
+  expect(fit,'order status at '+width).toBe(true);
+ }
+});
+
 for(const language of ['vi','en'])test('buyer order '+language+' shows recorded deadline and localized states without a promised open 48h window',async({page},info)=>{
  await setup(page,language);const deadline=1700000000;await orders(page,[row({disputeDeadline:deadline})]);await page.goto('/orders/order');await expect(page.getByText('Order view fixture',{exact:true})).toBeVisible();await expect(page.getByText(language==='en'?'Delivery recorded':'Đã ghi nhận giao hàng',{exact:true})).toBeVisible();await expect(page.getByText(/Recorded dispute deadline|Hạn tranh chấp ghi nhận/)).toContainText(language==='en'?'Preparing an action rechecks':'kiểm tra lại trạng thái');await expect(page.getByText(/Cửa sổ 48h kiểm tra/)).toHaveCount(0);
  await page.getByRole('button',{name:language==='en'?'Open Dispute':'Mở tranh chấp',exact:true}).click();await expect(page.getByRole('textbox',{name:language==='en'?'Dispute reason':'Lý do tranh chấp',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).toContainText(language==='en'?'Existing rebate allocations':'Rebate đã phân bổ');await page.getByRole('button',{name:language==='en'?'Cancel':'Hủy',exact:true}).click();

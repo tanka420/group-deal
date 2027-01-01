@@ -11,18 +11,16 @@
 .workspace-app :is(input,textarea,select){font-family:var(--font-body);font-size:14px}
 .workspace-app :is(.form-input,.form-select,.form-textarea){border-radius:8px;border-color:var(--border-medium);background:#fff;box-shadow:none}
 .workspace-app :is(input,textarea)::placeholder{color:var(--text-muted);opacity:1}
-.workspace-app .btn-success{background:var(--success);border-color:var(--success);color:#fff;box-shadow:none;transform:none}
-.workspace-app .btn-danger{background:var(--danger);border-color:var(--danger);color:#fff;box-shadow:none;transform:none}
-.workspace-app :is(.btn-success,.btn-danger):hover:not(:disabled){filter:brightness(.9);box-shadow:none;transform:none}
+
 .workspace-app .glass-card{border-color:var(--border-subtle);border-radius:12px;box-shadow:none;backdrop-filter:none;transition:none}
 .workspace-app .glass-card:hover{box-shadow:none}
 .workspace-app .glass-card.highlight{border-color:var(--border-subtle)}
 .workspace-app :is(.seller-workspace-nav,.operator-workspace-nav){background:#fff}
 .workspace-app :is(.seller-workspace-nav,.operator-workspace-nav) h2{color:var(--text-secondary);font-size:13px;font-weight:600}
 .workspace-app :is(.seller-workspace-nav,.operator-workspace-nav,.seller-menu-drawer,.operator-navigation-drawer) .btn{font-size:13px;font-weight:400;gap:12px;line-height:1.6;padding:11px 12px;box-shadow:none}
-.workspace-app :is(.seller-workspace-nav,.operator-workspace-nav,.seller-menu-drawer,.operator-navigation-drawer) .btn[aria-current=page]{background:var(--bg-tertiary);color:var(--primary-dark);border-color:transparent;font-weight:600}
+.workspace-app :is(.seller-workspace-nav,.operator-workspace-nav,.seller-menu-drawer,.operator-navigation-drawer) .btn[aria-current=page]{background:var(--primary);color:white;border-color:var(--primary);font-weight:600}
 .workspace-app :is(.seller-workspace-nav,.operator-workspace-nav,.seller-menu-drawer,.operator-navigation-drawer) .btn-secondary{background:transparent;border-color:transparent;color:var(--text-secondary)}
-.workspace-app :is(.seller-workspace-nav,.operator-workspace-nav,.seller-menu-drawer,.operator-navigation-drawer) .btn:hover:not(:disabled){background:var(--bg-tertiary);border-color:transparent;color:var(--text-primary)}
+.workspace-app :is(.seller-workspace-nav,.operator-workspace-nav,.seller-menu-drawer,.operator-navigation-drawer) .btn:hover:not(:disabled){background:white;border-color:var(--primary);color:var(--primary-dark)}
 .workspace-app :is(.seller-workspace-nav,.operator-workspace-nav) .btn svg{color:currentColor;width:18px;height:18px;flex:none}
 .workspace-app .overview-intro h2{font-size:20px;font-weight:600;margin-bottom:6px}
 /* Four peer metrics occupy one divided strip: 4 equal cells, no card gaps. */
@@ -40,7 +38,7 @@
 .workspace-app .campaign-table thead th{background:#fff;font-weight:500}
 .workspace-app .campaign-icon-action{border-radius:8px}
 .workspace-app .operator-view-nav{gap:8px;padding-bottom:12px;border-bottom:1px solid var(--border-subtle)}
-.workspace-app :is(.operator-view-nav,.section-switcher) .btn-primary{background:var(--bg-tertiary);color:var(--primary-dark);border-color:var(--border-medium)}
+.workspace-app :is(.operator-view-nav,.section-switcher) .btn-primary{background:var(--primary);color:white;border-color:var(--primary)}
 .workspace-app .operator-exception-grid .btn strong{color:var(--text-primary);font-size:24px;font-weight:600}
 .workspace-app .operator-overview-grid{align-items:start}
 .workspace-app .operator-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -78,3 +76,43 @@
 }
 @media(max-width:399px){.workspace-app .operator-metrics{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.workspace-app .btn{transition:none}}
+
+.workspace-app .workspace-heading{align-items:center;margin-bottom:20px;gap:12px}
+.workspace-app .workspace-heading h1{margin:0}
+.workspace-app .workspace-heading p{margin-top:6px}
+.workspace-app :is(.seller-profile-editor>form,.seller-identity-panel,.operator-workspace-content)>.btn{justify-self:start;width:fit-content;max-width:100%;white-space:normal}
+.workspace-app .seller-list-filters{gap:12px;align-items:end}
+.workspace-app .seller-list-filters>label{min-width:0;flex:1 1 180px}
+.workspace-app .seller-list-filters .date-filter[open]{flex:1 0 100%}
+.workspace-app .seller-filter-actions{display:flex;gap:8px;flex-wrap:wrap}
+.workspace-app .overview-funds dd,.workspace-app .reconciliation-metrics dd{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.workspace-app .overview-funds>div:last-child dd,.workspace-app .overview-actions li:first-child a{color:var(--primary-dark);font-weight:600}
+.workspace-app .operator-view-nav.deal-sections{margin:12px 0 16px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:4px 2px 10px}
+.deal-sections .btn{flex:none;min-height:44px}
+.deal-sections .btn:focus-visible{outline-offset:-4px;outline-color:currentColor}
+.workspace-app .operator-deal-card{gap:16px;margin-bottom:12px;padding:16px}
+.workspace-app .operator-deal-card img{width:88px}
+.workspace-app .operator-deal-card h2{font-size:1.25rem;line-height:1.4;overflow-wrap:anywhere}
+.workspace-app .operator-deal-card .btn{margin:0}
+.workspace-app .operator-description p{margin-bottom:12px;overflow-wrap:anywhere}
+.workspace-app .deal-work-actions .operator-context-actions{margin:12px 0 16px;gap:8px}
+.workspace-app .reconciliation-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 24px;border-block:1px solid var(--border-medium)}
+.workspace-app .reconciliation-metrics dl.glass-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:baseline;gap:12px;padding:14px 0;margin:0;border:none;border-radius:0;border-bottom:1px solid var(--border-subtle)}
+.workspace-app .reconciliation-metrics dd{font-size:1rem;line-height:1.5;text-align:end;margin:0}
+.workspace-app .operator-administration .operator-outbox-controls form{width:100%;align-items:end}
+.workspace-app .operator-administration .operator-outbox-controls label:first-child{flex:1 1 220px;min-width:0}
+.workspace-app .seller-create-layout .wizard-steps button{background:white}
+.workspace-app .seller-create-layout .wizard-steps button[aria-current=step]{border-color:var(--primary);color:var(--primary-dark)}
+@media(max-width:767px){
+ .workspace-app .app-header .logo-text{font-size:16px}
+ .workspace-app .workspace-heading{align-items:flex-start;margin-bottom:16px}
+ .workspace-app .workspace-heading>.btn{width:fit-content}
+ .workspace-app .operator-deal-card img{display:none}
+ .workspace-app .operator-deal-card{gap:12px;padding:12px}
+ .workspace-app .seller-create-layout .wizard-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-block:12px}
+ .workspace-app .wizard-steps button{padding:4px;justify-content:center;width:100%;min-width:0}
+ .workspace-app .wizard-steps .step-name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .workspace-app .operator-administration .operator-outbox-controls label{width:100%}
+ .workspace-app .operator-workspace-content .seller-list-filters,.workspace-app .seller-workspace-content .seller-list-filters{padding:14px}
+}
+@media(max-width:374px){.workspace-app .app-header .logo-text{display:none}}

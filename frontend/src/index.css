@@ -106,7 +106,7 @@ h1, h2, h3, h4, h5, h6 {
   -webkit-backdrop-filter: blur(20px);
   background: rgba(255, 255, 255, 0.95);
   border-bottom: 1px solid var(--border-subtle);
-  transition: all 0.3s ease;
+  transition: background-color 0.3s ease;
 }
 
 .header-inner {
@@ -130,7 +130,7 @@ h1, h2, h3, h4, h5, h6 {
   width: 38px;
   height: 38px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, var(--primary) 0%, var(--cyan) 100%);
+  background: var(--primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -145,9 +145,7 @@ h1, h2, h3, h4, h5, h6 {
   font-size: 1.4rem;
   font-weight: 800;
   font-family: var(--font-display);
-  background: linear-gradient(135deg, #10203c 40%, var(--primary) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -189,7 +187,7 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: 500;
   padding: 0.5rem 0.85rem;
   border-radius: var(--radius-md);
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease;
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -221,7 +219,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 1.5rem;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
   overflow: hidden;
 }
@@ -247,26 +245,26 @@ h1, h2, h3, h4, h5, h6 {
   padding: 0.65rem 1.25rem;
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease;
   border: none;
   outline: none;
   text-decoration: none;
   white-space: nowrap;
 }
 
-.btn-primary {
-  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+.btn-primary, .btn-success, .btn-danger {
+  background: var(--primary);
   color: white;
-  box-shadow: 0 4px 14px var(--primary-glow);
+  border-color: var(--primary);
 }
 
-.btn-primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(99, 102, 241, 0.4);
+:is(.btn-primary, .btn-success, .btn-danger):hover:not(:disabled) {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.06);
+  background: white;
   color: var(--text-primary);
   border: 1px solid var(--border-medium);
 }
@@ -276,22 +274,6 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: var(--shadow-sm);
 }
 
-.btn-success {
-  background: linear-gradient(135deg, var(--success) 0%, #059669 100%);
-  color: white;
-  box-shadow: 0 4px 14px var(--success-glow);
-}
-
-.btn-success:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
-}
-
-.btn-danger {
-  background: linear-gradient(135deg, var(--danger) 0%, #e11d48 100%);
-  color: white;
-  box-shadow: 0 4px 14px var(--danger-glow);
-}
 
 .btn-sm {
   padding: 0.4rem 0.75rem;
@@ -328,7 +310,7 @@ h1, h2, h3, h4, h5, h6 {
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-secondary);
-  transition: all 0.3s ease;
+  transition: background-color 0.3s ease;
 }
 
 .tier-step.unlocked {
@@ -456,7 +438,7 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-body);
   font-size: 0.92rem;
   outline: none;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease;
   width: 100%;
 }
 
@@ -526,7 +508,7 @@ dialog:modal {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease;
 }
 
 .modal-close:hover {
@@ -631,7 +613,7 @@ dialog:modal {
   font-size: 0.85rem;
   font-family: var(--font-body);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease;
   backdrop-filter: blur(10px);
 }
 
@@ -645,7 +627,7 @@ dialog:modal {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--primary) 0%, var(--cyan) 100%);
+  background: var(--primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -751,7 +733,7 @@ dialog:modal {
   width: 100%;
   text-align: left;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .dropdown-menu-item:hover {

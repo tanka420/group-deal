@@ -98,20 +98,33 @@ export const OperatorPortal: React.FC<{accountPanel?:React.ReactNode;dealSelecti
     }finally{setIsArbitrating(false);}
   };
 
+  const en=language==="en";
+  const heading:Record<OperatorSection,string>={
+    DEALS:en?"Deal review":"Kiểm tra deal",
+    OUTBOX:en?"Email queue":"Hàng đợi email",
+    OPERATIONS:en?"Operations":"Vận hành",
+    LEGACY:en?"Recovery review":"Kiểm tra phục hồi",
+    USERS:route.kind==="operator-user"?(en?"User details":"Chi tiết người dùng"):(en?"Account management":"Quản lý tài khoản"),
+    PERMISSIONS:en?"Access control":"Quyền truy cập",
+    ACCESS:en?"Admin access":"Tài khoản quản trị",
+    SUPPORT:en?"Support requests":"Yêu cầu hỗ trợ",
+    SETTINGS:en?"Configuration":"Cấu hình",
+    DISPUTES:en?"Dispute arbitration":"Phân xử tranh chấp",
+    VERIFICATIONS:en?"Verifications and rights":"Xác minh và bản quyền",
+    RECONCILIATION:en?"Chain reconciliation":"Đối soát trên chuỗi",
+    LOGS:en?"Audit logs":"Nhật ký hệ thống"
+  };
   return (
     <div className="app-page operator-portal">
       {loadError&&<div role="alert" className="notice notice-error">{language==="en"?"Operator data could not be loaded. Retry when the connection is stable.":loadError}<button className="btn btn-secondary" onClick={fetchOperatorData}>{language==="en"?"Retry":"Thử lại"}</button></div>}
       <div className="workspace-heading">
         <div>
-          <h1>{activeTab==='VERIFICATIONS'?(language==='en'?'Verifications and rights':'Xác minh và bản quyền'):t("operatorTitle")}</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.92rem" }}>
-            {language==="en"?"Review deals, distribution rights, disputes and financial reconciliation.":"Kiểm tra deal, quyền phân phối, tranh chấp và đối soát tài chính."}
-          </p>
+          <h1>{heading[activeTab]}</h1>
         </div>
 
-        <button className="btn btn-secondary btn-sm" onClick={fetchOperatorData}>
-          <RefreshCw size={15} /> {language==="en"?"Refresh data":"Làm mới dữ liệu"}
-        </button>
+        {!loadError&&["DISPUTES","RECONCILIATION"].includes(activeTab)&&<button className="btn btn-secondary btn-sm" onClick={fetchOperatorData}>
+          <RefreshCw size={18} aria-hidden="true" /> {language==="en"?"Refresh data":"Làm mới dữ liệu"}
+        </button>}
       </div>
 
       {loading&&<p role="status">{language==="en"?"Loading operator data…":"Đang tải dữ liệu operator…"}</p>}

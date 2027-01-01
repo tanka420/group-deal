@@ -111,3 +111,18 @@
 @media(max-width:767px) { .workspace-heading { margin-bottom:1.25rem; } .workspace-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:.5rem; } .workspace-tabs .btn { justify-content:flex-start; padding:.7rem; height:100%; } .ui-record-card { padding:1rem; } .ui-dialog { padding:1rem; } .public-seller-metrics { gap:.6rem; } .public-seller-metrics > div { padding:.75rem; } .access-state { padding:1.5rem 1rem; } .app-footer { padding:1.5rem .75rem; } }
 @media(max-height:500px) { .developer-docs section { scroll-margin-top:16px; } }
 @media(max-width:767px) { .app-container:has(.deal-purchase-dock) .app-footer { padding-bottom:calc(1.5rem + 80px + env(safe-area-inset-bottom)); } }
+
+/* Shared buyer and seller date controls. */
+.date-filter{min-width:0}
+.date-filter summary{cursor:pointer;min-height:44px;align-content:center;padding:9px 12px;color:var(--primary-dark);font-size:.875rem;font-weight:600;background:white;border:1px solid var(--border-medium);border-radius:8px;overflow-wrap:anywhere}
+.date-filter summary span{margin-inline-start:8px;font-weight:400}
+.date-filter[open]{grid-column:1/-1;flex-basis:100%}
+.date-filter[open] summary{width:fit-content}
+.date-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin-top:12px}
+.date-inputs>*{min-width:0}
+.date-inputs input{max-width:100%}
+.date-filter[open]~.order-filter-actions{grid-column:1/-1}
+.order-filter-form:has(.date-filter[open]){grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:600px){
+ .order-list-section .order-filter-form:has(.date-filter[open]){grid-template-columns:minmax(0,1fr)}
+}

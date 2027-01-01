@@ -148,6 +148,18 @@ export const SellerDashboard: React.FC = () => {
   };
 
   const dataReady=dataVisible&&!loading&&!loadError&&!!user?.id&&!!token;
+  const sectionTitle:Record<SellerSection,string>={
+    OVERVIEW:text("Kênh người bán","Seller studio"),
+    CAMPAIGNS:text("Chiến dịch của tôi","My campaigns"),
+    PRODUCTS:text("Quản lý sản phẩm","Manage products"),
+    FULFILLMENT:text("Đơn hàng và giao sản phẩm","Orders and delivery"),
+    REVENUE:text("Doanh thu","Proceeds"),
+    DISPUTES:text("Đơn tranh chấp","Disputed orders"),
+    PROFILE:text("Hồ sơ và ví nhận tiền","Profile and payout wallet"),
+    TRANSACTIONS:text("Giao dịch của người bán","Seller transactions"),
+    WEBHOOKS:text("Tích hợp Webhook","Webhook integration"),
+    CREATE:text("Tạo deal","Create deal")
+  };
   const orderView=['FULFILLMENT','REVENUE','DISPUTES'].includes(activeTab);
   const matchingOrders=orders,shownOrders=orders,matchingCampaigns=campaigns,shownCampaigns=campaigns;
   return (
@@ -155,16 +167,13 @@ export const SellerDashboard: React.FC = () => {
       {loadError&&<div role="alert" className="notice notice-error">{loadError==='SELLER_SIGN_IN_REQUIRED'?text('Đăng nhập để tải dữ liệu seller.','Sign in to load seller data.'):text('Không tải được dữ liệu. Thử lại khi kết nối ổn định.','Unable to load seller data. Retry when your connection is stable.')}<button className="btn btn-secondary" onClick={fetchSellerData}>{text('Thử lại','Retry')}</button></div>}
       <div className="workspace-heading">
         <div>
-          <h1>{text("Kênh người bán","Seller studio")}</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.92rem" }}>
-            {text("Quản lý sản phẩm, deal, giao quyền truy cập và khoản được claim.","Manage products, deals, access delivery and claimable allocations.")}
-          </p>
+          <h1>{sectionTitle[activeTab]}</h1>
         </div>
 
-        <button className="btn btn-primary" onClick={() => {setInitialDraftId(undefined);setActiveTab("CREATE");}}>
-          <PlusCircle size={17} />
+        {(activeTab==='OVERVIEW'||activeTab==='CAMPAIGNS')&&<button className="btn btn-primary" onClick={() => {setInitialDraftId(undefined);setActiveTab("CREATE");}}>
+          <PlusCircle size={18} aria-hidden="true"/>
           {t("createCampaignBtn")}
-        </button>
+        </button>}
       </div>
 
       {(loading||!dataVisible)&&<p role="status">{text("Đang tải dữ liệu seller…","Loading seller data…")}</p>}
@@ -176,8 +185,8 @@ export const SellerDashboard: React.FC = () => {
       {visited.has('PRODUCTS')&&<div hidden={activeTab!=='PRODUCTS'}><ProductStudio active={activeTab==='PRODUCTS'}/></div>}
       {visited.has('PROFILE')&&<div hidden={activeTab!=='PROFILE'} className="glass-card"><SellerProfileEditor key={user?.id}/></div>}
       {dataReady&&(activeTab==='CAMPAIGNS'||orderView)&&<><SellerListFilters value={filters} campaigns={activeTab==='CAMPAIGNS'} disputes={activeTab==='DISPUTES'} onApply={applyFilters}/>{orderView&&<p role="status">{pagination.total??matchingOrders.length} {text('kết quả · Mới nhất trước','results · Newest first')}</p>}</>}
-      {activeTab==='REVENUE'&&<p className="notice seller-section-note">{text('Tiền buyer cam kết khác khoản được phân bổ cho seller. Chỉ rút phần còn lại đã xác minh; ví nhận của đơn cũ được giữ nguyên.','Buyer commitments are separate from seller allocations. Claim only the verified remainder; existing order payout wallets are retained.')}</p>}
-      {activeTab==='DISPUTES'&&<p className="notice seller-section-note">{text('Trao đổi theo đơn để cung cấp thông tin; seller không tự quyết định kết quả phân xử hoặc hoàn tiền.','Use the order conversation to provide information; sellers do not decide arbitration or refunds.')}</p>}
+      {activeTab==='REVENUE'&&<p className="notice seller-section-note">{text('Tiền người mua cam kết khác khoản phân bổ cho người bán. Chỉ rút phần còn lại đã xác minh; ví nhận của đơn cũ được giữ nguyên.','Buyer commitments are separate from seller allocations. Claim only the verified remainder; existing order payout wallets are retained.')}</p>}
+      {activeTab==='DISPUTES'&&<p className="notice seller-section-note">{text('Trao đổi theo đơn để cung cấp thông tin; người bán không tự quyết định kết quả phân xử hoặc hoàn tiền.','Use the order conversation to provide information; sellers do not decide arbitration or refunds.')}</p>}
       {/* Tab Content: CAMPAIGNS */}
       {dataReady&&activeTab==='CAMPAIGNS'&&<SellerCampaignTable campaigns={shownCampaigns} total={pagination.total??shownCampaigns.length} sort={campaignSort} onSort={sort=>{setCampaignSort(sort);pager.reset();}} onOpenDraft={openDraft} onCreate={()=>{setInitialDraftId(undefined);setActiveTab('CREATE');}}/>}
 

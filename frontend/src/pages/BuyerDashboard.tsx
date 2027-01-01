@@ -172,40 +172,22 @@ export const BuyerDashboard: React.FC<{selectedOrderId?:string;onOpenAuth:()=>vo
       <header className="catalog-heading buyer-page-heading">
         <div>
           <h1>{selectedOrderId?text('Chi tiết đơn hàng','Order details'):text('Đơn hàng','Orders')}</h1>
-          <p className="muted">
-            {text("Theo dõi đơn, nhận tài nguyên số và kiểm tra rebate, hoàn tiền đã phân bổ.","Track orders, access digital resources and check allocated rebates and refunds.")}
-          </p>
+          {!selectedOrderId&&<p className="muted">{text("Theo dõi đơn, nhận sản phẩm và kiểm tra khoản có thể rút.","Track orders, receive products and check available funds.")}</p>}
         </div>
-        <div className="action-row"><a className="btn btn-primary" href="#explore">{text("Khám phá deal","Explore deals")}</a><a className="btn btn-secondary" href="#support">{text("Ticket hỗ trợ","Support tickets")}</a></div>
+        <div className="action-row">{!selectedOrderId&&<a className="btn btn-secondary" href="#explore">{text("Khám phá deal","Explore deals")}</a>}<a className="btn btn-secondary" href={selectedOrderId?'#support-order-'+selectedOrderId:'#support'}>{text("Ticket hỗ trợ","Support tickets")}</a></div>
       </header>
 
-      {/* Overview Balance Cards */}
-      <p className="muted">{selectedOrderId?text('Khoản được phân bổ cho đơn đang xem.','Allocations for the selected order.'):text('Tổng khoản được phân bổ của tất cả đơn trong tài khoản; không đổi theo bộ lọc danh sách.','Total allocations across your account orders; list filters do not change these totals.')}</p>
-      <div className="ui-stat-grid">
-        <div className="glass-card" style={{ padding: "1.25rem 1.5rem" }}>
-          <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "0.4rem" }}>
-            {t("claimableRebate")}
+      <section className="order-balances" aria-label={text("Khoản có thể rút","Available to claim")}>
+        <dl>
+          <div><dt>{t("claimableRebate")}</dt>
+            <dd className="ui-stat-value">{amountsKnown?<PriceDisplay amount={totalClaimableRebates.toString()}/>:text("Chưa xác minh","Unverified")}</dd>
           </div>
-          <div className="ui-stat-value" style={{ fontSize: "1.8rem", fontWeight: 800, color: "var(--cyan)" }}>
-            {amountsKnown?<PriceDisplay amount={totalClaimableRebates.toString()}/>:text("Chưa xác minh","Unverified")}
+          <div><dt>{t("claimableRefund")}</dt>
+            <dd className="ui-stat-value">{amountsKnown?<PriceDisplay amount={totalClaimableRefunds.toString()}/>:text("Chưa xác minh","Unverified")}</dd>
           </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: "0.3rem" }}>
-            {text("Khoản còn lại cần claim về ví sau khi được phân bổ.","Claim the remaining allocation to your wallet.")}
-          </div>
-        </div>
-
-        <div className="glass-card" style={{ padding: "1.25rem 1.5rem" }}>
-          <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "0.4rem" }}>
-            {t("claimableRefund")}
-          </div>
-          <div className="ui-stat-value" style={{ fontSize: "1.8rem", fontWeight: 800, color: "var(--success)" }}>
-            {amountsKnown?<PriceDisplay amount={totalClaimableRefunds.toString()}/>:text("Chưa xác minh","Unverified")}
-          </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: "0.3rem" }}>
-            {text("Hoàn tiền đã phân bổ do vi phạm SLA hoặc phán quyết; chưa tự chuyển về ví.","Refund allocations from SLA breaches or arbitration; funds are not automatically sent to your wallet.")}
-          </div>
-        </div>
-      </div>
+        </dl>
+        <p className="muted">{selectedOrderId?text('Khoản được phân bổ cho đơn đang xem.','Allocations for the selected order.'):text('Tổng toàn tài khoản, không đổi theo bộ lọc.','Account totals are independent of list filters.')} {text('Bạn cần rút tiền về ví.','Claim funds to receive them in your wallet.')}</p>
+      </section>
 
       {/* Preserve layout while refreshing; previous account data is still cleared. */}
       <div ref={ordersRegion} style={ordersVisible&&(loading||!viewReady)?{minHeight:retainedHeight.current}:undefined}>
@@ -409,7 +391,7 @@ export const BuyerDashboard: React.FC<{selectedOrderId?:string;onOpenAuth:()=>vo
                     }}
                   >
                     {Number.isSafeInteger(o.onchainCampaignId)&&o.onchainCampaignId>0&&Number.isSafeInteger(o.onchainOrderId)&&o.onchainOrderId>0?<>
-                      🛡️ <strong>{text('Thông tin dispute trực tiếp:','Direct dispute information:')}</strong> {text('Principal','Principal')} <code>{o.buyerPrincipal}</code> · <code>openDispute(campaignId: {o.onchainCampaignId}, orderId: {o.onchainOrderId}, reasonHash)</code> · Arc Testnet · Hub <code>{hubAddress}</code>. {text('Công cụ độc lập phải xác minh order, principal và cửa sổ trên chain trước khi ký. Giữ lý do và bằng chứng riêng.','The independent tool must verify the order, principal and chain window before signing. Keep the reason and evidence private.')}
+                      <ShieldAlert size={18} aria-hidden="true"/> <strong>{text('Tranh chấp trực tiếp:','Direct dispute information:')}</strong> {text('Principal','Principal')} <code>{o.buyerPrincipal}</code> · <code>openDispute(campaignId: {o.onchainCampaignId}, orderId: {o.onchainOrderId}, reasonHash)</code> · Arc Testnet · Hub <code>{hubAddress}</code>. {text('Công cụ độc lập phải xác minh order, principal và cửa sổ trên chain trước khi ký. Giữ lý do và bằng chứng riêng.','The independent tool must verify the order, principal and chain window before signing. Keep the reason and evidence private.')}
                       <a href="/fallback.html" target="_blank" rel="noreferrer">{text('Mở công cụ external độc lập','Open independent external tool')}</a>
                     </>:text('Chưa xác minh được ID campaign/order trên chain để chuẩn bị dispute trực tiếp.','Onchain campaign/order IDs are unverified for direct dispute preparation.')}
                   </div>
@@ -481,7 +463,7 @@ export const BuyerDashboard: React.FC<{selectedOrderId?:string;onOpenAuth:()=>vo
                 </button>
                 <button
                   type="submit"
-                  className="btn btn-danger"
+                  className="btn btn-primary"
                   disabled={isSubmittingDispute}
                 >
                   {isSubmittingDispute?text('Đang kiểm tra…','Checking…'):text('Kiểm tra và lưu bằng chứng','Check and save evidence')}

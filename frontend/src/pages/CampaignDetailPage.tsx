@@ -361,7 +361,7 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
 
   return (
     <div className="buyer-deal-detail">
-      <nav className="deal-breadcrumb" aria-label={text("Điều hướng deal", "Deal navigation")}><button className="btn btn-secondary" onClick={onBack}><ArrowLeft size={16}/>{text("Quay lại danh sách", "Back to deals")}</button><span>{categoryLabel(campaign.category,language)}</span></nav>
+      <nav className="deal-breadcrumb" aria-label={text("Điều hướng deal", "Deal navigation")}><button className="btn btn-secondary" onClick={onBack}><ArrowLeft size={16}/>{text("Quay lại danh sách", "Back to deals")}</button></nav>
       <header className="deal-title"><div className="deal-badges"><span className="badge">{categoryLabel(campaign.category,language)}</span><span className="badge badge-sla">Arc Testnet</span></div><h1>{campaign.title}</h1><p>{campaign.description}</p></header>
       <div className="campaign-detail-grid">
         <div className="deal-main">
@@ -383,8 +383,8 @@ export const CampaignDetailPage: React.FC<CampaignDetailPageProps> = ({
           {blocked && <p className="notice notice-warning" role="status">{blocked}</p>}
           <button ref={purchaseTrigger} className="btn btn-primary btn-lg deal-join-cta" onClick={event=>openJoin(event.currentTarget)} disabled={isCommitting || !!blocked}>{t("commitToBuy")}</button>
           {blocked && <button className="btn btn-secondary" onClick={onGoToOrders}>{text("Xem đơn đã mua", "View existing orders")}</button>}
-          <div className="deal-info"><p>{text("Giá nhóm thấp hơn có thể tạo rebate khi finalize. Buyer chủ động claim phần đã phân bổ; không tự động chuyển về ví.", "A lower group price can create a rebate at finalization. Buyers claim allocated funds; they are not automatically transferred.")}</p></div>
-          <dl className="summary-list"><dt>{text("Giới hạn mỗi account", "Limit per account")}</dt><dd>{campaign.maxPerAccount} {text("đơn vị", "units")}</dd><dt>{text("Fee nền tảng", "Platform fee")}</dt><dd>{campaign.platformFeeBps === 0 ? "0 USDC" : text("Kiểm tra điều khoản", "Verify terms")}</dd></dl>
+          <div className="deal-info"><p>{text("Khi chốt giá nhóm, bạn có thể được hoàn phần chênh lệch. Bạn cần tự rút khoản đã phân bổ về ví.", "A lower group price can create a rebate at finalization. Buyers claim allocated funds; they are not automatically transferred.")}</p></div>
+          <dl className="summary-list"><dt>{text("Giới hạn mỗi tài khoản", "Limit per account")}</dt><dd>{campaign.maxPerAccount} {text("đơn vị", "units")}</dd><dt>{text("Phí nền tảng", "Platform fee")}</dt><dd>{campaign.platformFeeBps === 0 ? "0 USDC" : text("Kiểm tra điều khoản", "Verify terms")}</dd></dl>
           <button className="btn btn-secondary" onClick={() => setIsShareOpen(true)}><Share2 size={16}/>{t("shareCampaign")}</button>
           <p className="muted form-help">{text("Giá, số lượng, quyền phân phối và ví được kiểm lại trước ký. Phí mạng thanh toán riêng bằng USDC native.", "Price, quantity, rights and wallet are checked before signing. Network fees are paid separately in native USDC.")}</p>
         </aside>

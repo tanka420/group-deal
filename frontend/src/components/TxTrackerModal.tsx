@@ -20,10 +20,20 @@ export function TxTrackerModal({isOpen,step,txHash,errorMessage,onClose,onCheck,
   const {t}=useLanguage(),{text}=useDealLanguage(),dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
   const [providerHandoff,setProviderHandoff]=useState(false),handoff=useRef(false),closeState=useRef({closable:false,onClose,returnFocus});
   const confirmed=step==="CONFIRMED",failed=["REVERTED","FAILED","EXPIRED"].includes(step),closable=confirmed||failed||step==="PENDING_CHECK";
-  const stage=confirmed||["SYNCING","PENDING_CHECK"].includes(step)?3:["AUTH","READY"].includes(step)?1:2;
+  const [collapsedHash,setCollapsedHash]=useState<string|null>(null);
+  const canMinimize=step==="SYNCING"&&!!txHash&&/^0x[0-9a-fA-F]{64}$/.test(txHash);
+  const minimized=canMinimize&&collapsedHash===txHash;
+  const resume=useRef<HTMLButtonElement>(null);
+  // A check without a known hash cannot establish that a signature was submitted.
+  const stage=confirmed||step==="SYNCING"&&!!txHash?3:step==="APPROVE"||step==="BROADCAST"?2:1;
+  const review=step==="PENDING_CHECK"||failed;
+  useLayoutEffect(()=>{
+    if(!isOpen||!canMinimize)setCollapsedHash(null);
+    else if(minimized)resume.current?.focus({preventScroll:true});
+  },[isOpen,minimized,canMinimize]);
   closeState.current={closable,onClose,returnFocus};
   useLayoutEffect(()=>{
-    if(!isOpen)return;
+    if(!isOpen||minimized)return;
     const previous=document.activeElement instanceof HTMLElement?document.activeElement:null,releaseLock=acquireModalLock({inertApp:true});
     heading.current?.focus({preventScroll:true});
     setProviderHandoff(providerWindowOpen());
@@ -38,8 +48,8 @@ export function TxTrackerModal({isOpen,step,txHash,errorMessage,onClose,onCheck,
     };
     document.addEventListener('keydown',keydown,true);
     return()=>{observer.disconnect();document.removeEventListener('keydown',keydown,true);handoff.current=false;releaseLock();const target=closeState.current.returnFocus?.()??previous;if(target?.isConnected)focusPageElement(target);};
-  },[isOpen]);
-  useEffect(()=>{if(isOpen&&!providerHandoff)heading.current?.focus({preventScroll:true});},[isOpen,providerHandoff]);
+  },[isOpen,minimized]);
+  useEffect(()=>{if(isOpen&&!minimized&&!providerHandoff)heading.current?.focus({preventScroll:true});},[isOpen,minimized,providerHandoff]);
   if(!isOpen)return null;
   const title=confirmed?t("txConfirmed"):step==="EXPIRED"?t("authorizationExpired"):failed?text("Giao dịch thất bại","Transaction failed"):step==="PENDING_CHECK"?text("Cần kiểm tra giao dịch cũ","Previous transaction needs review"):text("Đang xử lý trên Arc Testnet…","Processing on Arc Testnet…");
   const descriptions:Record<TxStep,string>={
@@ -54,14 +64,28 @@ export function TxTrackerModal({isOpen,step,txHash,errorMessage,onClose,onCheck,
     FAILED:text("Thao tác chưa hoàn tất. Kiểm tra lịch sử giao dịch nếu ví đã gửi giao dịch.","The action did not complete. Check transaction history if your wallet submitted a transaction."),
     EXPIRED:text("Chứng thực mua đã hết hạn. Kiểm tra trạng thái cũ trước khi yêu cầu quote mới.","The purchase authorization expired. Check its state before requesting a fresh quote.")
   };
+  if(minimized)return createPortal(
+    <button ref={resume} type="button" className="btn btn-secondary purchase-resume" onClick={()=>setCollapsedHash(null)}>
+      <Loader2 size={18} className="animate-spin" aria-hidden="true"/>
+      {text("Đang xác minh đơn · Xem tiến trình","Verifying order · View progress")}
+    </button>,document.body);
   return createPortal(<div className="modal-overlay transaction-overlay" hidden={providerHandoff}><dialog open ref={dialog} className="modal-content transaction-dialog" aria-modal={!providerHandoff} aria-labelledby="transaction-title">
-    <p className="eyebrow">{text("Tham gia deal","Join deal")} · Arc Testnet</p>
-    <ol className="join-steps" aria-label={text("Tiến trình mua","Purchase progress")}>{[text("Kiểm tra cam kết","Review commitment"),text("Ký giao dịch","Sign transaction"),text("Xác minh đơn","Verify order")].map((label,index)=><li key={label} aria-current={index+1===stage?"step":undefined}><span>{index+1<stage?<CheckCircle2 size={18} aria-hidden="true"/>:index+1}</span>{label}</li>)}</ol>
-    <div className={"transaction-symbol "+(confirmed?"confirmed":failed?"failed":"pending")} aria-hidden="true">{confirmed?<CheckCircle2 size={36}/>:failed?<AlertTriangle size={36}/>:<Loader2 size={36} className="animate-spin"/>}</div>
-    <h2 id="transaction-title" ref={heading} tabIndex={-1}>{title}</h2><p role="status">{descriptions[step]}</p>
+    <h2 id="transaction-title" ref={heading} tabIndex={-1}>{title}</h2>
+    {review?<p className="notice notice-warning" role="status"><AlertTriangle size={18} aria-hidden="true"/>{descriptions[step]}</p>:
+      <ol className="purchase-track" aria-label={text("Tiến trình mua","Purchase progress")}>
+        {[text("Kiểm tra cam kết","Review commitment"),text("Ký giao dịch","Sign transaction"),text("Xác minh đơn","Verify order")].map((label,index)=>{
+          const done=confirmed||index+1<stage,current=!confirmed&&index+1===stage;
+          return <li key={index} aria-current={current?"step":undefined} className={done?"is-done":undefined}>
+            <span aria-hidden="true">{done?<CheckCircle2 size={23}/>:current?<Loader2 size={21} className="animate-spin"/>:index+1}</span>
+            <div>{label}{(current||confirmed&&index===2)&&<p role="status">{descriptions[step]}</p>}</div>
+          </li>;
+        })}
+      </ol>}
     {errorMessage&&!confirmed&&<p className="notice notice-warning">{errorMessage}</p>}
     {txHash&&/^0x[0-9a-fA-F]{64}$/.test(txHash)&&<details className="transaction-technical"><summary>{text("Chi tiết giao dịch","Transaction details")}</summary><p className="address-value">{txHash}</p><a href={"https://testnet.arcscan.app/tx/"+txHash} target="_blank" rel="noreferrer">{text("Xem trên explorer","View on explorer")} <ExternalLink size={15}/></a></details>}
     {step==="PENDING_CHECK"&&onCheck&&<button type="button" className="btn btn-secondary" onClick={onCheck}>{text("Kiểm tra lại giao dịch / đơn cũ","Check previous transaction / order")}</button>}
-    {closable?<button className="btn btn-primary" onClick={onClose}>{confirmed?text("Xem đơn hàng của tôi","View my orders"):text("Đóng","Close")}</button>:<p className="muted">{text("Chờ kết quả trước khi ký thêm giao dịch. Bạn có thể từ chối yêu cầu trong ví.","Wait for this operation before signing another transaction. You can reject a request in your wallet.")}</p>}
+    {canMinimize?<><p className="muted">{text("Đã gửi giao dịch. Bạn có thể thu gọn tại trang này hoặc kiểm tra lịch sử trong Đơn hàng.","Submitted. Minimize on this page or check transaction history in Orders.")}</p>
+      <button className="btn btn-secondary" onClick={()=>setCollapsedHash(txHash)}>{text("Thu gọn","Minimize")}</button></>:
+    closable?<button className="btn btn-primary" onClick={onClose}>{confirmed?text("Xem đơn hàng của tôi","View my orders"):text("Đóng","Close")}</button>:<p className="muted">{text("Chờ kết quả trước khi ký thêm giao dịch. Bạn có thể từ chối yêu cầu trong ví.","Wait for this operation before signing another transaction. You can reject a request in your wallet.")}</p>}
   </dialog></div>,document.body);
 }
