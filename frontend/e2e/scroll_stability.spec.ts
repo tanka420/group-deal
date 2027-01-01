@@ -68,14 +68,26 @@ for(const language of ['en','vi'])for(const kind of ['send','receive'] as const)
 for(const back of ['browser','link'] as const)test('order '+back+' return restores filters pagination and scroll after loading',async({page})=>{
  const f=await fixture(page);await page.setViewportSize({width:390,height:844});await page.goto('/orders?status=DELIVERED&q=Scroll');
  await expect(page.getByText('Scroll fixture 0',{exact:true})).toBeVisible();await page.locator('.order-list-section').getByRole('button',{name:'Next',exact:true}).click();await expect(page.getByText('Scroll fixture 20',{exact:true})).toBeVisible();
- await page.evaluate(()=>{document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));window.scrollTo({top:1400,behavior:'instant'});});
- const href=await page.locator('.order-row a[href^="/orders/"]').evaluateAll(links=>{const el=links.find(e=>{const r=e.getBoundingClientRect();return r.top>130&&r.bottom<innerHeight-40;});return el?.getAttribute('href');});expect(href).toBeTruthy();
- const saved=await page.evaluate(()=>scrollY),historySize=await page.evaluate(()=>history.length);await page.locator('a[href="'+href+'"]').first().click();
+ // Position an actual link inside both the scrollable list and the page.
+ // A viewport-only rectangle check can include rows clipped by the list.
+ const list=page.locator('.order-list'),link=list.locator('.order-reference a').nth(3);
+ await link.evaluate(el=>{
+  document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+  el.scrollIntoView({block:'center',behavior:'instant'});
+ });
+ await frames(page);
+ await expect(link).toBeInViewport({ratio:1});
+ const saved=await page.evaluate(()=>scrollY),listSaved=await list.evaluate(el=>el.scrollTop),historySize=await page.evaluate(()=>history.length);
+ expect(saved).toBeGreaterThan(0);
+ expect(listSaved).toBeGreaterThan(0);
+ await link.click();
  await expect(page.getByRole('heading',{name:'Order details',exact:true})).toBeVisible();await expect(page.locator('.buyer-dashboard')).toHaveAttribute('data-scroll-ready','true');expect(await page.evaluate(()=>scrollY)).toBe(0);
  await page.evaluate(()=>window.scrollTo({top:350,behavior:'instant'}));const detailSaved=await page.evaluate(()=>scrollY);f.state.orderDelay=500;
  if(back==='browser')await page.goBack();else await page.getByRole('link',{name:'Back to orders',exact:true}).click();
  await expect(page).toHaveURL(/\/orders\?status=DELIVERED&q=Scroll$/);await expect(page.getByText('Scroll fixture 20',{exact:true})).toBeVisible();await expect(page.locator('#order-search')).toHaveValue('Scroll');await expect(page.locator('#order-state')).toHaveValue('DELIVERED');
- await expect.poll(()=>page.evaluate(()=>scrollY)).toBeCloseTo(saved,0);expect(await page.evaluate(()=>history.length)).toBe(historySize+1);
+ await expect.poll(()=>page.evaluate(()=>scrollY)).toBeCloseTo(saved,0);
+ await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeCloseTo(listSaved,0);
+ expect(await page.evaluate(()=>history.length)).toBe(historySize+1);
  if(back==='browser'){await page.goForward();await expect(page.getByRole('heading',{name:'Order details',exact:true})).toBeVisible();await expect.poll(()=>page.evaluate(()=>scrollY)).toBeCloseTo(detailSaved,0);}
  expect(f.writes).toEqual([]);expect(f.errors).toEqual([]);
 });

@@ -106,7 +106,7 @@ async function confirm(page: Page, source = "ARC_USDC",sign = true) {
   await page.locator('.deal-join-cta').click();
   await page.getByLabel("Nguồn thanh toán").selectOption(source);
   await page.locator(".modal-content input[type=checkbox]").last().check();
-  await page.locator(".modal-content > button.btn-primary").click();
+  await page.locator(".join-dialog .join-submit").click();
   if(sign){
     await chooseCheckoutWallet(page);
     const fees=page.locator('dialog.external-fee-dialog');
