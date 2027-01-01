@@ -1,0 +1,65 @@
+.wallet-bridge-dialog .modal-header{align-items:center;padding-block:8px;gap:12px}
+.wallet-bridge-dialog .modal-header h2{margin:0}
+.wallet-bridge-dialog .modal-header .modal-close{display:grid;place-items:center;padding:0;width:44px;height:44px;margin:0 -8px 0 0}
+.wallet-bridge-dialog .bridge-forward{--rail:7.25rem;gap:12px}
+.wallet-bridge-dialog .bridge-forward .bridge-source-funds .funding-address,
+.wallet-bridge-dialog .bridge-forward .bridge-figures{display:grid;grid-template-columns:minmax(0,1fr) var(--rail);align-items:center;gap:10px;min-width:0}
+.wallet-bridge-dialog .bridge-forward :is(.bridge-figures,.funding-address,.bridge-modes) .btn{width:100%;min-height:46px;min-width:0;padding:8px 5px;line-height:1.35;justify-content:center;margin:0}
+.wallet-bridge-dialog .bridge-forward .bridge-figures input{height:46px;margin:0}
+.wallet-bridge-dialog .bridge-forward .bridge-route>div{grid-template-columns:minmax(0,1fr) var(--rail)}
+.wallet-bridge-dialog .bridge-forward .bridge-source-funds{gap:9px;grid-template-columns:minmax(0,1fr)}
+.wallet-bridge-dialog .bridge-forward .btn{justify-content:center;text-align:center}
+.wallet-bridge-dialog .funding-panel>.btn{width:100%;margin:0}
+.wallet-bridge-dialog:has(.bridge-track){width:min(490px,calc(100vw - 24px));padding-inline:24px}
+.bridge-track{--bt-good:#098260;--bt-blue:var(--primary);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bt-route{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr);gap:8px;align-items:start;text-align:center;padding:4px 0 12px}
+.bt-route>div{display:grid;justify-items:center;gap:4px;min-width:0}
+.bt-route>svg{margin-top:9px;color:var(--text-secondary)}
+.bt-route strong{font-size:1rem;line-height:1.4;letter-spacing:-.025em}
+.bt-route span,.bt-meta,.bt-title span,.bt-links,.bridge-track li small,.bt-notice,.bridge-track time{font-size:.8rem;line-height:1.5;color:var(--text-secondary)}
+.bt-meta,.bt-title,.bt-links{display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.bt-meta{padding-bottom:14px;border-bottom:1px solid var(--border-subtle)}
+.bt-title{margin:16px 0}
+.bt-title h3{font-size:1.08rem;line-height:1.4;letter-spacing:-.025em;margin:0}
+.bridge-track ol{margin:0;padding:0;list-style:none}
+.bridge-track li{display:flex;position:relative;gap:12px;align-items:flex-start;min-height:46px;padding-bottom:15px}
+.bridge-track li:last-child{min-height:26px;padding-bottom:0}
+.bridge-track li>div{flex:1;min-width:0}
+.bridge-track li strong{display:block;font-size:.89rem;font-weight:600;line-height:26px}
+.bridge-track li small,.bridge-progress span{display:block;margin-top:3px}
+.bt-next strong{color:var(--text-secondary)}
+.bt-current strong,.bridge-track time{color:var(--bt-blue)}
+.bridge-track time{margin-top:4px}
+.bt-node{display:grid;place-items:center;flex:none;position:relative;width:26px;height:26px;border-radius:50%;border:1px solid var(--border-medium);color:var(--text-secondary);font-size:.8rem;font-weight:600}
+.bridge-track li:not(:last-child)::before{content:'';position:absolute;left:12px;top:26px;bottom:0;width:2px;background:var(--border-subtle)}
+.bridge-track li.bt-done::before{background:#ace4d2}
+.bt-done .bt-node,.bt-current .bt-node{background:var(--bt-good);color:white;border:none}
+.bt-current .bt-node{background:var(--bt-blue)}
+[data-state=waiting] .bt-current .bt-node{background:transparent;border:3px solid #dbe7ff}
+[data-state=waiting] .bt-current .bt-node::after{content:'';position:absolute;inset:-3px;border:3px solid transparent;border-top-color:var(--bt-blue);border-right-color:var(--bt-blue);border-radius:50%;animation:bt-turn .95s linear infinite}
+@keyframes bt-turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){[data-state=waiting] .bt-current .bt-node::after{animation:none}}
+.bt-notice{display:flex;align-items:center;gap:10px;color:#355382;background:#f0f5ff;padding:11px 13px;margin-top:16px;border-radius:10px}
+.bt-notice svg{flex:none}
+.bridge-track[data-state=complete] .bt-notice{background:#eaf9f3;color:#056548}
+.bridge-track[data-state=complete] h3{color:var(--bt-good)}
+.bridge-track[data-state=attention] :is(.bt-current strong,h3){color:#8c4b00}
+.bridge-track[data-state=attention] .bt-current .bt-node{background:#8c4b00}
+.bt-links:not(:empty){margin:14px 0 3px}
+.bt-links a{color:var(--primary)}
+.bridge-dock{position:fixed;z-index:120;bottom:calc(18px + env(safe-area-inset-bottom));right:18px;display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;justify-content:space-between;border-radius:14px;border:1px solid var(--border-medium);background:var(--bg-card);box-shadow:0 8px 24px #1a365721;color:var(--text-primary);text-align:left;padding:14px 18px;font:500 .85rem/1.5 var(--font-body);cursor:pointer;max-width:calc(100vw - 36px)}
+.bridge-dock strong{color:var(--primary)}
+.bridge-dock[data-state=complete] span{color:#087957}
+.bridge-dock:focus-visible{outline:3px solid var(--primary);outline-offset:3px}
+@media(max-width:500px){
+ .wallet-bridge-dialog .bridge-forward{--rail:6.3rem}
+ .wallet-bridge-dialog:has(.bridge-track){padding-inline:16px}
+ .wallet-bridge-dialog .bridge-forward .funding-address .font-mono{font-size:.75rem}
+ .bt-route{gap:4px}
+ .bt-route strong{font-size:.87rem}
+ .bt-route span,.bt-title span,.bt-meta,.bridge-track time{font-size:.74rem}
+ .bridge-track li{gap:9px}
+ .bridge-track li strong{font-size:.82rem;line-height:1.45;padding-block:3px}
+ .bt-title h3{font-size:1rem}
+ .bridge-dock{bottom:calc(76px + env(safe-area-inset-bottom));right:12px;max-width:calc(100vw - 24px);padding:10px 12px}
+}

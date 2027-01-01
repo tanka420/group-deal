@@ -89,10 +89,24 @@ for(const direct of [true,false])test('native ETH bridge prefers Relay and only 
   await expect(d).toContainText('0.000693 ETH');await expect(d).toContainText('Over 10%');
   await d.getByText('Native ETH via Relay',{exact:true}).scrollIntoViewIfNeeded();
   await d.screenshot({path:info.outputPath('relay-mobile.png')});
+  await expect(d.locator('.bridge-track')).toHaveCount(0);
   await d.getByRole('button',{name:'Confirm ETH via Relay'}).click();
   await expect(d.getByRole('button',{name:'Check transfer'})).toBeVisible();
+  await expect(d.locator('.bridge-track li')).toHaveCount(3);
+  await expect(d.locator('.bt-current')).toContainText('Base Sepolia');
+  await expect(d.locator('#funding-source')).toHaveCount(0);
+  await d.getByRole('button',{name:'Minimize'}).click();
+  await expect(d).toBeHidden();
+  await expect(page.locator('.bridge-dock')).toBeVisible();
+  await page.locator('.bridge-dock').click();
+  await expect(d.locator('.bridge-track')).toBeVisible();
   await page.reload();await page.getByRole('button',{name:'Transfers & swaps',exact:true}).click();
-  await page.getByRole('button',{name:'Check transfer'}).click();
+  await page.getByRole('button',{name:'View progress'}).click();
+  await expect(d.locator('.bt-current')).toContainText('Base Sepolia');
+  await d.getByRole('button',{name:'Check transfer'}).click();
+  await expect(d.locator('.bridge-track[data-state=complete]')).toBeVisible();
+  await expect(d.locator('.bt-done')).toHaveCount(3);
+  await d.screenshot({path:info.outputPath('bridge-received.png')});
   await expect(page.getByText('Relay reports delivery')).toBeVisible();
   expect(checks).toBe(1);expect(swaps).toBe(0);
  }else{
@@ -186,6 +200,9 @@ for(const lang of ['vi','en'] as const) test('forwarded email bridge shows sourc
  for(const width of [390,768,1440]){
    await page.setViewportSize({width,height:900});
    expect(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+   const buttons=await d.locator('.funding-address button,.bridge-figures button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().x));
+   expect(buttons).toHaveLength(3);expect(Math.max(...buttons)-Math.min(...buttons)).toBeLessThan(1);
+   await expect(d.locator('.bridge-track')).toHaveCount(0);
    await page.screenshot({path:info.outputPath('forward-'+lang+'-'+width+'.png')});
  }
  await d.getByLabel(en?'Destination token':'Token nhận').selectOption('EURC');
@@ -306,7 +323,7 @@ test('bridge USDC to ETH resumes the destination swap from a closed bridge witho
  expect(state.signs).toBe(1);expect(state.errors).toEqual([]);
 });
 
-for(const delivered of [false,true])test('wallet reconciles only a verified forwarded burn without another signature '+delivered,async({page})=>{
+for(const delivered of [false,true])test('wallet reconciles only a verified forwarded burn without another signature '+delivered,async({page},info)=>{
  const state=await fixture(page,true);
  const id=crypto.randomUUID(),writeId=crypto.randomUUID(),createdAt=Date.now()-1800000;
  const burn=ethers.id('burn'),forwarded={hash:ethers.id('mint'),blockHash:ethers.id('destination block')};
@@ -344,7 +361,22 @@ for(const delivered of [false,true])test('wallet reconciles only a verified forw
  else {
   await list.getByRole('button',{name:'View bridge'}).click();
   await expect(page.getByRole('dialog')).toContainText('Waiting for network finality');
-  await expect(page.getByRole('dialog')).toContainText('187 / 208');
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toContainText('187 / 208');
+  await expect(dialog.locator('.bt-current')).toContainText('Base Sepolia');
+  await expect(dialog.locator('.bt-done')).toHaveCount(1);
+  for(const width of [390,1280]){
+   await page.setViewportSize({width,height:830});
+   expect(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1)).toBe(true);
+   await dialog.screenshot({path:info.outputPath('bridge-finality-'+width+'.png')});
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(()=>{history.pushState({},'', '/account');window.dispatchEvent(new PopStateEvent('popstate'))});
+  await expect(page.locator('.wallet-page')).toHaveCount(0);
+  await page.locator('.bridge-dock').click();
+  await expect(dialog).toContainText('187 / 208');
+  await expect(page.locator('.wallet-page')).toBeVisible();
  }
  expect(closes).toBe(delivered?1:0);expect(state.signs).toBe(0);expect(state.errors).toEqual([]);
 });

@@ -7,6 +7,7 @@ import {AdminHeader} from './components/AdminHeader';
 
 import React, { lazy, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { LanguageProvider } from "./context/LanguageContext";
+import { BridgeHost } from "./context/BridgeHost";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { Web3Provider } from "./context/Web3Context";
 import { Header } from "./components/Header";
@@ -118,6 +119,7 @@ const MainApp: React.FC = () => {
         onOpenAuth={openAuth}
       />}
 
+      <BridgeHost inWallet={currentTab==='wallet'} goWallet={()=>handleTabChange('wallet')}>
       <main className="main-content" id="main-content" tabIndex={-1}>
         <DeferredPage route={selectedSellerId ? `public-seller:${selectedSellerId}` : selectedCampaignId ? `campaign:${selectedCampaignId}` : currentTab}>
         {route.kind === "not-found" ? (
@@ -187,6 +189,7 @@ const MainApp: React.FC = () => {
         )}
         </DeferredPage>
       </main>
+      </BridgeHost>
 
       {/* Seller Registration Modal */}
       <SellerRegisterModal

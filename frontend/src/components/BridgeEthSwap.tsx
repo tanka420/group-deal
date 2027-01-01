@@ -1,10 +1,11 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useLayoutEffect,useState} from 'react';
 import {ethers} from 'ethers';
 import {ETH_ABI,ETH_ROUTES,ethSwapCall,nativeCall,type NativePlan,type EthNetwork,type EthPlan} from '../../../shared/arcWallet.mjs';
 import {nativeRows,saveNative,trackingKey,nativeLabel,checkNative,NativeLinks,type NativeRow} from './NativeBridgeHistory';
 import {useAuth} from '../context/AuthContext';
 import {useExternalWallet} from '../context/ExternalWalletContext';
-import {bridgeSources} from '../services/paymentSafety';
+import {BridgeTimeline,MinimizeBridge} from './BridgeTimeline';
+import {bridgeSources,type BridgeSource} from '../services/paymentSafety';
 import {assertExternal,broadcastSource,signedForward} from '../services/bridgeForward';
 import {bridgeExplorer,BridgeSafetyError,isTxHash} from '../services/bridgeRecovery';
 import type {BridgeServerClient} from '../services/bridgeServer';
@@ -13,7 +14,7 @@ type Props={
  network:EthNetwork;sender:string;recipient:string;email:boolean;en:boolean;busy:boolean;api:BridgeServerClient;
  delivery?:{id:string;amount:string};destination:string;fast:boolean;native:boolean;
  prompt:<T>(fn:()=>Promise<T>)=>Promise<T>;current:()=>void;run:(fn:()=>Promise<void>)=>Promise<void>;
- onUSDC:(value:string)=>void;
+ onUSDC:(value:string,eth:string)=>void;onTracking:(active:boolean)=>void;refresh:()=>Promise<unknown>;origin:BridgeSource;
 };
 const abi=new ethers.Interface(ETH_ABI);
 const invalid=():never=>{throw new BridgeSafetyError('BRIDGE_SWAP_INVALID')};
@@ -34,7 +35,40 @@ function checkPlan<T extends EthPlan|NativePlan>(p:T,request:{network:EthNetwork
  return p;
 }
 
-export function BridgeEthSwap({network,sender,recipient,email,en,busy,api,delivery,destination,fast,native,prompt,current,run,onUSDC}:Props){
+type TrackerProps=Pick<Props,'api'|'en'|'busy'|'run'|'refresh'|'recipient'>&{
+ initial:NativeRow;unsaved?:boolean;restart?:()=>void;
+};
+export function NativeTracker({initial,unsaved=false,api,en,busy,run,refresh,recipient,restart}:TrackerProps){
+ const {user}=useAuth(),[transfer,setTransfer]=useState(initial),[lost,setLost]=useState(unsaved);
+ const key=trackingKey(user!.id,recipient),text=(vi:string,eng:string)=>en?eng:vi;
+ const {state,network,destination,amount,sender,expected}=transfer;
+ const waiting=state==='pending'||state==='forwarding';
+ const updateNative=async()=>{
+  const row=await checkNative(api,transfer);
+  setTransfer(row);setLost(!saveNative(key,row));
+  if(row.state==='delivered'||row.state==='refund')await refresh();
+ };
+ useEffect(()=>{
+  if(!waiting||busy)return;
+  const timer=setTimeout(()=>void run(updateNative),15000);
+  return()=>clearTimeout(timer);
+ },[transfer,busy]);
+ return <section className="funding-panel eth-leg" aria-label="Relay">
+  <BridgeTimeline from={network} to={destination} send={ethers.formatEther(amount)+' ETH'} wallet={sender} provider="Relay"
+   receive={expected?text('Dự kiến ','Est. ')+ethers.formatEther(expected)+' ETH':'ETH'}
+   title={nativeLabel(transfer,en)} active={state==='delivered'?3:state==='pending'||state==='reverted'?1:2}
+   steps={[text('Ký lệnh gửi ETH','Sign ETH transfer'),text('Xác nhận trên ','Confirm on ')+bridgeSources[network].label,text('Nhận ETH trên ','Receive ETH on ')+bridgeSources[destination].label]}
+   waiting={waiting} attention={!waiting&&state!=='delivered'} terminal={!waiting&&state!=='review'} links={<NativeLinks row={transfer} en={en}/>}
+   notice={waiting?text('Không gửi lại. Kiểm tra trong Gửi & hoán đổi trên thiết bị này.','Do not resend. Check Transfers & swaps on this device.'):undefined}/>
+  {lost&&<p role="alert">{text('Không lưu được trên thiết bị. Hãy giữ mã gửi.','Device storage unavailable. Save the transaction hash.')} {transfer.hash}</p>}
+  {waiting||state==='review'?<>
+   <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void run(updateNative)}>{text('Kiểm tra giao dịch','Check transfer')}</button>
+   <MinimizeBridge/>
+  </>:restart&&<button type="button" className="btn btn-primary" onClick={restart}>{text('Bridge lần nữa','New bridge')}</button>}
+ </section>;
+}
+
+export function BridgeEthSwap({origin,onTracking,refresh,network,sender,recipient,email,en,busy,api,delivery,destination,fast,native,prompt,current,run,onUSDC}:Props){
  const text=(vi:string,eng:string)=>en?eng:vi;
  const {circleCredentials,executeCircleTransactionSignature,user}=useAuth(),external=useExternalWallet();
  const input=delivery?'USDC':'ETH',route=ETH_ROUTES[network],symbol=delivery?'ETH':'USDC';
@@ -47,6 +81,7 @@ export function BridgeEthSwap({network,sender,recipient,email,en,busy,api,delive
  const key=trackingKey(user!.id,recipient);
  const outstanding=()=>nativeRows(key).find(r=>r.network===network&&r.sender===sender&&['pending','forwarding','review'].includes(r.state));
  const [transfer,setTransfer]=useState<NativeRow|undefined>(()=>!delivery?outstanding():undefined);
+ const [signing,setSigning]=useState<NativePlan|EthPlan>();
  const [via,setVia]=useState(''),[unsaved,setUnsaved]=useState(false);
  const [pending,setPending]=useState(recover),[value,setValue]=useState(pending?ethers.formatUnits(pending.amount,delivery?6:18):delivery?ethers.formatUnits(delivery.amount,6):'0.001');
  const [review,setReview]=useState<EthPlan|NativePlan>(),[result,setResult]=useState(''),[status,setStatus]=useState(''),[fee,setFee]=useState('');
@@ -94,13 +129,14 @@ export function BridgeEthSwap({network,sender,recipient,email,en,busy,api,delive
  const remember=(hash:string,amount:string,plan:NativePlan|EthPlan)=>{
   if(!isTxHash(hash))return invalid();
   if(plan.kind==='native'){
-   const row:NativeRow={hash,amount,network:plan.network,destination:plan.destination,sender,requestId:plan.requestId,orderId:plan.orderId,state:'pending'};
+   const row:NativeRow={expected:plan.expected,hash,amount,network:plan.network,destination:plan.destination,sender,requestId:plan.requestId,orderId:plan.orderId,state:'pending'};
    setTransfer(row);setUnsaved(!saveNative(key,row));return;
   }
   const row={hash,amount};setPending(row);
   try{localStorage.setItem(storage,JSON.stringify(row))}catch{}
  };
- const submit=async()=>{
+ const submit=async()=>{setSigning(review);try{await sign()}finally{setSigning(undefined)}};
+ const sign=async()=>{
   const p=parse(),plan=checkPlan(review!,p,destination),provider=email?null:external.getProvider();
   const sent=!delivery&&outstanding();if(sent){setTransfer(sent);setReview(undefined);return}
   const previous=recover();if(previous){setPending(previous);setReview(undefined);return}
@@ -120,24 +156,14 @@ export function BridgeEthSwap({network,sender,recipient,email,en,busy,api,delive
    await broadcastSource(network,signed,current);
   }
  };
- const updateNative=async()=>{
-  if(!transfer)return;
-  const row=await checkNative(api,transfer);
-  setTransfer(row);setUnsaved(!saveNative(key,row));
- };
- useEffect(()=>{
-  if(!transfer||busy||!['pending','forwarding'].includes(transfer.state))return;
-  const timer=setTimeout(()=>void run(updateNative),15000);
-  return()=>clearTimeout(timer);
- },[transfer,busy]);
  const inspect=async()=>{
   if(!pending)return;
   const r:any=await api.request('/source-swap-receipt',{network,sender,input,...pending});
   if(r.state==='pending'){setStatus(text('Đang chờ xác nhận. Đừng gửi lại.','Awaiting confirmations. Do not resend.'));return}
   if(r.state==='swapped'&&amountString(r.received)){
    setResult(r.received);setStatus('');
-   if(delivery)return;
-   onUSDC(r.received);
+   if(delivery){await refresh();return}
+   onUSDC(r.received,ethers.formatEther(pending.amount));
   }else if(r.state==='approved')setStatus(text('Đã cấp quyền. Lấy tỷ giá mới để đổi.','Approved. Refresh the rate to swap.'));
   else if(r.state==='reverted')setStatus(text('Giao dịch thất bại. Kiểm tra lại số dư.','Transaction reverted. Check balances.'));
   else return invalid();
@@ -148,20 +174,28 @@ export function BridgeEthSwap({network,sender,recipient,email,en,busy,api,delive
   const timer=setTimeout(()=>void run(inspect),12000);return()=>clearTimeout(timer);
  },[pending,busy,result,status]);
  const action=(label:string,fn:()=>Promise<void>)=><button type="button" disabled={busy} className="btn btn-primary" onClick={()=>void run(fn)}>{label}</button>;
- if(transfer)return <section className="funding-panel eth-leg" aria-label="Relay">
-  <strong>Relay · {ethers.formatEther(transfer.amount)} ETH → {bridgeSources[transfer.destination].label}</strong>
-  <p role="status">{nativeLabel(transfer,en)}</p>
-  <NativeLinks row={transfer} en={en}/>
-  {unsaved&&<p role="alert">{text('Không lưu được trên thiết bị. Hãy giữ mã gửi.','Device storage unavailable. Save the transaction hash.')} {transfer.hash}</p>}
-  {['pending','forwarding','review'].includes(transfer.state)?<>
-   <p>{text('Không gửi lại. Kiểm tra trong Gửi & hoán đổi trên thiết bị này.','Do not resend. Check Transfers & swaps on this device.')}</p>
-   {action(text('Kiểm tra giao dịch','Check transfer'),updateNative)}
-  </>:action(text('Bridge lần nữa','New bridge'),async()=>{setTransfer(undefined);setValue('0.001')})}
- </section>;
+ const tracking=!!(transfer||pending||delivery||signing);
+ useLayoutEffect(()=>{onTracking(tracking);return()=>onTracking(false)},[tracking,onTracking]);
+ if(signing&&!delivery&&!transfer&&!pending)return <BridgeTimeline from={origin} to={destination as BridgeSource}
+   send={value+' ETH'} receive={native?'ETH':'USDC'} wallet={sender} provider={signing.kind==='native'?'Relay':'Uniswap V3 · CCTP'}
+   title={text('Xác nhận trong ví','Confirm in wallet')} active={0}
+   steps={signing.kind==='native'?[text('Ký lệnh gửi ETH','Sign ETH transfer'),text('Xác nhận trên ','Confirm on ')+bridgeSources[network].label,text('Nhận ETH trên ','Receive ETH on ')+bridgeSources[signing.destination].label]:
+    [text('Đổi ETH sang USDC','Swap ETH to USDC'),text('Bridge USDC qua Circle','Bridge USDC via Circle')]}/>;
+ if(transfer)return <NativeTracker initial={transfer} {...{unsaved,api,en,busy,run,refresh,recipient}}
+   restart={()=>{setTransfer(undefined);setValue('0.001')}}/>;
  return <section className="funding-panel eth-leg" aria-label={native?'ETH bridge':'Uniswap V3'}>
+  {tracking?<BridgeTimeline from={origin} to={destination as BridgeSource} wallet={sender} provider="Uniswap V3 · CCTP"
+    send={delivery?ethers.formatUnits(delivery.amount,6)+' USDC':value+' ETH'}
+    receive={result?format(result)+' ETH':native||delivery?'ETH':'USDC'}
+    title={result?text('Đã nhận ETH','ETH received'):pending?text('Đang xác nhận giao dịch đổi','Confirming swap transaction'):text('Đổi USDC sang ETH','Swap USDC to ETH')}
+    steps={delivery?[text('Đã nhận USDC','USDC received'),text('Đổi sang ETH trên ','Swap to ETH on ')+bridgeSources[network].label]:
+     [text('Đổi ETH sang USDC','Swap ETH to USDC'),text('Bridge USDC qua Circle','Bridge USDC via Circle'),...(native?[text('Đổi USDC sang ETH','Swap USDC to ETH')]:[])]}
+    active={delivery?result?2:1:0} waiting={!!pending}
+    notice={pending?text('Đang kiểm tra giao dịch. Đừng gửi lại.','Checking transaction. Do not resend.'):undefined}/>:<>
   <strong>{native?'ETH → ETH · '+bridgeSources[destination as EthNetwork].label:'Uniswap V3 · '+bridgeSources[network].label}</strong>
   <label htmlFor="eth-swap-input">{native?text('Số ETH gửi','Send amount'):text('Số lượng đổi','Amount to swap')} ({input})</label>
   <input id="eth-swap-input" inputMode="decimal" maxLength={36} disabled={!!delivery||busy||!!pending} value={value} onChange={e=>{setValue(e.target.value);setReview(undefined);setStatus('')}}/>
+  </>}
   {review?.kind==='native'&&<>
    <strong>{text('Chuyển ETH trực tiếp qua Relay','Native ETH via Relay')}</strong>
    <dl>
@@ -194,6 +228,7 @@ export function BridgeEthSwap({network,sender,recipient,email,en,busy,api,delive
   </>}
   {pending&&<a href={bridgeExplorer('approve',network,pending.hash)} target="_blank" rel="noreferrer">{pending.hash.slice(0,10)}…{pending.hash.slice(-6)}</a>}
   {result?<strong>{text('Đã nhận ','Received ')}{format(result)} {symbol}</strong>:pending?action(text('Kiểm tra giao dịch đổi','Check swap'),inspect):!review&&action(native?text('Tìm tuyến ETH','Find ETH route'):text('Xem tỷ giá','Review swap rate'),preview)}
+  {pending&&<MinimizeBridge/>}
   {status&&<p role="status">{status}</p>}
  </section>;
 }

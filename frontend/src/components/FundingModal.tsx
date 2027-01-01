@@ -16,6 +16,8 @@ import { uiMessage, UiError, UiMessage, messageText } from '../utils/uiMessage';
 import { acquireModalLock, isDialogBackdropClick, trapDialogTab } from '../utils/modalLock';
 import {signerHoldMessage} from '../services/signerHoldMessage';
 import { X, Coins, ArrowRightLeft, ExternalLink, Fuel, Copy, Check } from 'lucide-react';
+import {BridgeTimeline,MinimizeBridge} from './BridgeTimeline';
+import {ProgressContext} from '../context/BridgeHost';
 import {ForwardBridge} from './ForwardBridge';
 import {BridgeFeeReview} from './BridgeFeeReview';
 import {readBridgeFeeBudget,assertReviewedBridgeFee,bridgeFeeIsFresh,type BridgeFeeInput,type BridgeFeeBudget} from '../services/bridgeFeeReview';
@@ -26,6 +28,7 @@ import '../styles/funding.css';
 export type FundingMethod = 'FAUCET' | 'BRIDGE';
 interface FundingModalProps {
   standalone?:boolean;
+  onBridgeRefresh?:()=>Promise<void>;
   startRoute?:React.ComponentProps<typeof ForwardBridge>['startRoute'];
   onSwap?:React.ComponentProps<typeof ForwardBridge>['swap'];
   initialTab?: FundingMethod;
@@ -83,13 +86,14 @@ function WalletFundingAction(props:FundingModalProps){
   return <FundingDialog {...props} key={view} initialTab={view} openView={openView}/>;
 }
 
-const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)=>void}> = ({ standalone=false,onSwap,startRoute,openView,initialTab = 'FAUCET', isOpen, onClose, requiredUsdc, onContinueCheckout, walletSnapshot }) => {
+const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)=>void}> = ({ standalone=false,onBridgeRefresh,onSwap,startRoute,openView,initialTab = 'FAUCET', isOpen, onClose, requiredUsdc, onContinueCheckout, walletSnapshot }) => {
+  const host=React.useContext(ProgressContext),hidden=!!host?.hidden;
   const { language } = useLanguage();
   const text = (vi: string, en: string) => language === 'vi' ? vi : en;
   const show = (message: UiMessage) => messageText(message, language);
   const { account, usdcBalance: arcUsdc, balanceError, refreshBalance: refreshArc } = useWeb3();
   const usdcBalance = walletSnapshot?.usdc ?? arcUsdc;
-  const refreshBalance = () => Promise.all([refreshArc(), walletSnapshot?.refresh()]);
+  const refreshBalance = () => Promise.all([refreshArc(), walletSnapshot?.refresh(),onBridgeRefresh?.()]);
   const { token, user, getSessionEpoch } = useAuth();
   const external = useExternalWallet();const externalRef=useRef(external);externalRef.current=external;
   const [renewRecord,setRenewRecord]=useState<string>(),[forwarding,setForwarding]=useState(false),[manual,setManual]=useState(false);
@@ -128,13 +132,13 @@ const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)
   };
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(copyTimer.current); }; }, []);
   useLayoutEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || hidden) return;
     const node = dialog.current, previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const openHref = window.location.href, openX = window.scrollX, openY = window.scrollY;
     const releaseLock = acquireModalLock();
     if (node && !node.open) node.showModal();
     if (node) node.scrollTop = 0;
-    document.getElementById('funding-title')?.focus({ preventScroll: true });
+    node?.querySelector('h2')?.focus({ preventScroll: true });
     return () => {
       if (node?.open) node.close();
       releaseLock();
@@ -143,7 +147,7 @@ const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)
         window.scrollTo({ left: openX, top: openY, behavior: 'instant' });
       }
     };
-  }, [isOpen]);
+  }, [isOpen,hidden]);
   useEffect(() => {
     setQuote(null); setShortfall(null);
   }, [source, amount, account, token, isOpen, external.address]);
@@ -351,6 +355,11 @@ const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)
   const unresolved = unlinked || recordFault || (tab==='BRIDGE'&&!serverReady) || (!!journal && !['MINTED','NO_BURN'].includes(inspection.state)&&!(serverRecord&&['CHALLENGE','RESERVED'].includes(serverRecord.phase)&&!serverRecord.writes.length));
   const canForward=forwarding&&serverReady&&!recordFault&&!!account&&!!token&&!!user&&(!journal||!!serverRecord?.scope.forward||['MINTED','NO_BURN'].includes(inspection.state))&&(!serverRecord||!!serverRecord.scope.forward||serverRecord.phase!=='RESERVED');
   const automatic=canForward&&!manual;
+  const latest=journal?.writes[journal.writes.length-1];
+  const manualProgress=journal&&latest&&inspection.state!=='NO_BURN';
+  const manualDone=inspection.state==='MINTED';
+  const manualBurned=inspection.state==='BURNED';
+  const manualWaiting=busy&&latest?.state==='BROADCAST';
   const lockRoute = busy || unresolved || !external.configured || serverRecord?.phase==='RESERVED';
   const summary = quote && bridgeQuoteSummary(quote.estimate, quote.operation.source, quote.operation.amount);
   const stopBeforeBurn=async()=>{if(busyRef.current||!serverRecord)return;const current=capture();busyRef.current=true;setBusy(true);setError(null);try{const closed=await client(current).close(serverRecord,'stop-before-burn');if(!current())return;setServerRecord(closed);const own=serverBridgeJournal(closed,journal);saveBridgeJournal(own);setJournal(own);await updateInspection(own,current);}catch(e){if(current())setError(fundingError(e));}finally{busyRef.current=false;if(alive.current)setBusy(false);}};
@@ -362,14 +371,14 @@ const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)
   };
   if (!isOpen) return null;
   return createPortal(
-    <dialog ref={dialog} className={tab==='BRIDGE'?'funding-dialog wallet-bridge-dialog':'funding-dialog'} aria-labelledby="funding-title" onCancel={event => { event.preventDefault(); onCloseRef.current(); }} onClick={event => {
+    <dialog ref={dialog} data-minimized={hidden||undefined} className={tab==='BRIDGE'?'funding-dialog wallet-bridge-dialog':'funding-dialog'} aria-labelledby={hidden?undefined:'funding-title'} onCancel={event => { event.preventDefault(); onCloseRef.current(); }} onClick={event => {
       if (isDialogBackdropClick(event)) onClose();
     }} onKeyDown={event => {
       trapDialogTab(event.nativeEvent, event.currentTarget, document.getElementById('funding-title'));
     }}>
-      <div className="modal-header"><h2 id="funding-title" tabIndex={-1}><Coins size={22} aria-hidden="true" />{tab==='BRIDGE'?'Bridge · Testnet':text('Nạp USDC — Arc Testnet','Add USDC — Arc Testnet')}</h2><button type="button" className="modal-close" onClick={onClose} aria-label={tab==='BRIDGE'?text('Đóng bridge','Close bridge'):text('Đóng nạp USDC','Close funding')}><X size={18} /></button></div>
+      <div className="modal-header"><h2 id={hidden?undefined:'funding-title'} tabIndex={-1}><Coins size={22} aria-hidden="true" />{tab==='BRIDGE'?'Bridge · Testnet':text('Nạp USDC — Arc Testnet','Add USDC — Arc Testnet')}</h2><button type="button" className="modal-close" onClick={onClose} aria-label={tab==='BRIDGE'?text('Đóng bridge','Close bridge'):text('Đóng nạp USDC','Close funding')}><X size={18} /></button></div>
       {tab==='FAUCET'&&<div className="funding-balance"><div><span>{text('Số dư ví người mua (Arc Testnet)','Buyer wallet balance (Arc Testnet)')}</span><strong className="font-mono">{!account ? text('Chưa kết nối ví','No connected wallet') : usdcBalance === null ? text('Đang tải số dư...','Loading balance...') : `${usdcBalance} USDC`}</strong></div><span><Fuel size={14} aria-hidden="true" />{text('Gas trừ từ cùng số dư','Gas uses the same balance')}</span></div>}
-      {!walletSnapshot && balanceError && <p role="status">{text('Chưa đọc được số dư mới. Kiểm tra lại trước khi mua.','The latest balance could not be read. Check again before buying.')}</p>}
+      {!walletSnapshot && !host && balanceError && <p role="status">{text('Chưa đọc được số dư mới. Kiểm tra lại trước khi mua.','The latest balance could not be read. Check again before buying.')}</p>}
       {requiredUsdc && <p>{text('Nạp USDC không tạo đơn hàng.','Adding USDC does not create an order.')}</p>}
       {feeReview&&<BridgeFeeReview key={feeReview.request.id} request={feeReview.request} changed={feeReview.changed} onCancel={()=>cancelFee()} onApprove={budget=>{const pending=feeResolver.current;feeResolver.current=null;setFeeReview(null);pending?.resolve(budget);}}/>}
       {sourceProof&&<div className="funding-panel funding-source-proof" aria-labelledby="funding-source-proof-title"><h3 id="funding-source-proof-title" tabIndex={-1}>{text('Xác nhận quyền sở hữu ví nguồn','Confirm source wallet ownership')}</h3><p>{text('Chữ ký này gắn ví nguồn với lượt bridge bên dưới. Nó không gửi giao dịch, tiêu tiền hoặc thêm ví đăng nhập. Sau đó, bạn vẫn duyệt phí riêng cho từng bước.','This signature binds the source wallet to this bridge. It submits no transaction, spends no funds and adds no sign-in wallet. You will still review fees separately for each step.')}</p><dl><dt>{text('Ví nguồn','Source wallet')}</dt><dd className="font-mono">{sourceProof.scope.sender}</dd><dt>{text('Mạng nguồn','Source network')}</dt><dd>{bridgeSources[sourceProof.scope.source].label}</dd><dt>USDC</dt><dd>{ethers.formatUnits(sourceProof.scope.amountBaseUnits,6)}</dd><dt>{text('Ví nhận trên Arc','Recipient on Arc')}</dt><dd className="font-mono">{sourceProof.scope.recipient}</dd></dl><details><summary>{text('Xem thông điệp sẽ ký','View the message to sign')}</summary><pre>{serverBridgeMessage(sourceProof)}</pre></details><div className="funding-proof-actions"><button type="button" className="btn btn-secondary" onClick={()=>cancelSource()}>{text('Dừng và giữ hồ sơ','Stop and keep the record')}</button><button type="button" className="btn btn-primary" onClick={()=>{const pending=sourceResolver.current;sourceResolver.current=null;setSourceProof(null);pending?.resolve();}}>{text('Xác nhận ví nguồn trong ví','Confirm source wallet in wallet')}</button></div></div>}
@@ -384,6 +393,14 @@ const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)
       </div>}
       {!feeReview&&!sourceProof&&tab==='BRIDGE'&&automatic&&account&&<ForwardBridge startRoute={startRoute} swap={onSwap} renewRecord={renewRecord} key={user?.id+':'+account+':'+getSessionEpoch()} recipient={account.toLowerCase()} en={language==='en'} initial={serverRecord?.scope.forward?serverRecord:null} dialog={dialog} required={requiredUsdc} onBusy={setBusy} onRecord={setServerRecord} refresh={refreshBalance} manual={()=>{setManual(true);setQuote(null)}}/>}
       {!feeReview&&!sourceProof&&tab === 'BRIDGE' && !automatic&& <div className="funding-panel">
+        {manualProgress&&journal&&latest?<BridgeTimeline from={journal.operation.source} to="Arc_Testnet"
+          send={journal.operation.amount+' USDC'} receive="USDC" wallet={journal.operation.recipient} provider="Circle CCTP"
+          title={manualDone?text('Đã nhận USDC','USDC received'):manualWaiting?text('Đang xác nhận giao dịch','Confirming transaction'):
+           manualBurned?text('Nhận USDC trên Arc','Receive USDC on Arc'):text('Kiểm tra giao dịch','Check transfer')}
+          active={manualDone?3:manualBurned||latest.kind==='mint'?2:latest.kind==='burn'?1:0}
+          steps={[text('Cấp quyền USDC','Approve USDC'),text('Gửi USDC','Send USDC'),text('Nhận trên Arc','Receive on Arc')]}
+          waiting={manualWaiting} attention={!!error||latest.state==='REJECTED'}/>:null}
+        {(!manualProgress||manualDone)&&<>
         {canForward&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>{setManual(false);setQuote(null);setError(null)}}>{text('Nhận tự động qua Circle','Receive automatically via Circle')}</button>}
         {!external.configured && <p>{text('Kết nối ví ngoài chưa được cấu hình. Có thể dùng Circle faucet.', 'The external wallet connection is not configured. Circle faucet remains available.')}</p>}
         <p>{text('Dùng ví ngoài có USDC và ETH trên mạng nguồn. Ví ký cũng cần USDC trên Arc để trả phí nhận tiền.', 'Use an external wallet with USDC and ETH on the source network. The signer also needs USDC on Arc to pay the mint fee.')}</p>
@@ -403,6 +420,8 @@ const FundingDialog: React.FC<FundingModalProps & {openView:(view:FundingMethod)
           <p>{text('Báo giá có hiệu lực 60 giây. CCTP tiêu chuẩn cần chờ mạng nguồn xác nhận, thường mất vài phút hoặc lâu hơn.', 'The quote lasts 60 seconds. Standard CCTP waits for source finality, which can take several minutes or longer.')}</p>
         </div>}
         <button type="button" className="btn btn-primary" disabled={busy || unresolved || !external.configured || !token || !account} onClick={() => void execute()}><ArrowRightLeft size={16} aria-hidden="true" />{busy ? text('Đang xử lý CCTP...','Processing CCTP...'):quote ? text('Xác nhận bridge USDC vào Arc','Confirm USDC bridge to Arc'):text('Lấy báo giá bridge USDC vào Arc','Get a USDC bridge quote')}</button>
+        </>}
+        {manualProgress&&!manualDone&&<MinimizeBridge/>}
         {progress && <p role="status">{show(progress)}</p>}{error && <p role="alert" className="funding-error">{show(error)}</p>}
         {shortfall && <div className="funding-shortfall">
           <strong>{shortfall.network}</strong>
